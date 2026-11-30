@@ -49,6 +49,12 @@ function addon.load(opts)
   return ns, env
 end
 
--- addon.boot(state?) -> ns, fake, env is implemented in Task 4 (needs FakeAPI).
+-- addon.boot(state?) -> ns, fake, env: loads every toc file except Core/API.lua into a strict sandbox,
+-- with ns.API set to a FakeAPI built from `state`.
+function addon.boot(state)
+  local fake = require("helpers.fake_api").new(state)
+  local ns, env = addon.load({ except = { ["Core/API.lua"] = true }, ns = { API = fake } })
+  return ns, fake, env
+end
 
 return addon

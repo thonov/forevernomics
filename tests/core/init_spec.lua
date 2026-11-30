@@ -1,0 +1,92 @@
+local addon = require("helpers.addon")
+
+local function lostCopy(items, date)
+  return "forevernomics: saved price data did not load. This character last saw " .. items .. " items, saved "
+    .. date .. [[. Exit the game now (no /reload, no character switch), then in WTF\Account\<account>\]]
+    .. [[SavedVariables copy forevernomics.lua.bak over forevernomics.lua before logging in again.]]
+end
+
+local LOSS = { char = { dbMarker = { savedAt = 1795910400, items = 512 } } }
+
+describe("Init", function()
+  it("subscribes the lifecycle events at load", function()
+    local _, fake = addon.boot()
+    local ctl = fake.ctl
+    for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "AUCTION_HOUSE_SHOW",
+                         "AUCTION_HOUSE_CLOSED" }) do
+      assert.is_true(ctl.registered[e], e)
+    end
+    assert.is_nil(ctl.slash.FOREVERNOMICS)
+  end)
+
+  it("ignores other addons' ADDON_LOADED", function()
+    local ns, fake = addon.boot()
+    fake.ctl.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+    assert.is_nil(ns.DB.db)
+    assert.is_nil(fake.ctl.slash.FOREVERNOMICS)
+  end)
+
+  it("own ADDON_LOADED loads the DB, stamps the version and registers /fn", function()
+    local ns, fake = addon.boot()
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    assert.equals("0.1.0", ns.VERSION)
+    assert.same({ "/fn", "/forevernomics" }, fake.ctl.slash.FOREVERNOMICS.commands)
+    assert.is_nil(fake.ctl.registered.ADDON_LOADED)
+  end)
+
+  it("version falls back to dev", function()
+    local ns, fake = addon.boot({ addonFields = { forevernomics = {} } })
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    assert.equals("dev", ns.VERSION)
+  end)
+
+  it("cold-start loss warns at login", function()
+    local _, fake = addon.boot({ saved = LOSS })
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("PLAYER_LOGIN")
+    assert.equals(1, fake.ctl.printed[1]:find("forevernomics: saved price data did not load.", 1, true))
+  end)
+
+  it("logout after a loss keeps the marker", function()
+    local _, fake = addon.boot({ saved = LOSS })
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.advance(60)
+    fake.ctl.fire("PLAYER_LOGOUT")
+    assert.equals(512, fake.ctl.state.saved.char.dbMarker.items)
+  end)
+
+  it("the warning repeats at the next login", function()
+    local _, fake = addon.boot({ saved = { char = { dbMarker = { savedAt = 1795910400, items = 512 } } } })
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.advance(60)
+    fake.ctl.fire("PLAYER_LOGOUT")
+    local _, fake2 = addon.boot({ saved = fake.ctl.state.saved })
+    fake2.ctl.fire("ADDON_LOADED", "forevernomics")
+    assert.equals(lostCopy(512, "2026-11-29 00:00"), fake2.ctl.printed[1])
+  end)
+
+  it("logout refreshes the marker", function()
+    local prices = { [1] = { PvP = { Alliance = { [1] = {}, [2] = {}, [3] = {} } } } }
+    local _, fake = addon.boot({ saved = { db = { prices = prices },
+      char = { dbMarker = { savedAt = 1795910400, items = 3 } } } })
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.advance(60)
+    fake.ctl.fire("PLAYER_LOGOUT")
+    assert.equals(1795996860, fake.ctl.state.saved.char.dbMarker.savedAt)
+  end)
+
+  it("PLAYER_LOGIN records the character", function()
+    local _, fake = addon.boot()
+    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("PLAYER_LOGIN")
+    assert.is_not_nil(fake.ctl.state.saved.db.chars["Player-0000-00000001"])
+  end)
+
+  it("tracks the Auction House open state", function()
+    local ns, fake = addon.boot()
+    fake.ctl.fire("AUCTION_HOUSE_SHOW")
+    assert.is_true(ns.State.ahOpen)
+    fake.ctl.fire("AUCTION_HOUSE_CLOSED")
+    assert.is_false(ns.State.ahOpen)
+  end)
+end)

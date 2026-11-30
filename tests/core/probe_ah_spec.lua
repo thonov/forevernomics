@@ -17,7 +17,7 @@ local END = "FN END ah=done"
 describe("Probe ah", function()
   local ns, fake, ctl
 
-  local function boot(state, open)
+  local function boot(state, open, beforeProbe)
     state = state or {}
     state.npc = { guid = "Creature-0-3020-0-12-8719-00001A2B3C", name = "Auctioneer Fitch" }
     ns, fake = addon.boot(state)
@@ -25,6 +25,7 @@ describe("Probe ah", function()
     ctl.fire("ADDON_LOADED", "forevernomics")
     if open ~= false then ctl.fire("AUCTION_HOUSE_SHOW") end
     for i = #ctl.printed, 1, -1 do ctl.printed[i] = nil end
+    if beforeProbe then beforeProbe() end
     ns.Slash.Handle("probe ah")
   end
 
@@ -144,6 +145,29 @@ describe("Probe ah", function()
     ctl.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2840)
     assert.equals(1, #ctl.calls)
     assert.same({ BEGIN, P04, P02, P03, P14, P01_ABORTED, END }, ctl.printed)
+  end)
+
+  it("finish unsubscribes the SearchTest AUCTION_HOUSE_CLOSED handler", function()
+    local live = {}
+    boot(nil, nil, function()
+      local on, off = ns.Events.On, ns.Events.Off
+      ns.Events.On = function(e, fn)
+        if e == "AUCTION_HOUSE_CLOSED" then live[fn] = true end
+        return on(e, fn)
+      end
+      ns.Events.Off = function(e, fn)
+        if e == "AUCTION_HOUSE_CLOSED" then live[fn] = nil end
+        return off(e, fn)
+      end
+    end)
+    assert.is_not_nil(next(live))
+    finishOK()
+    assert.is_nil(next(live))
+    local n = #ctl.printed
+    ctl.fire("AUCTION_HOUSE_CLOSED")
+    assert.equals(n, #ctl.printed)
+    assert.is_false(ns.State.ahOpen)
+    assert.is_true(ctl.registered.AUCTION_HOUSE_CLOSED)
   end)
 
   it("a throttle drop while pending is reported on P01", function()

@@ -1,0 +1,6 @@
+return {
+  _all = { ROOT = { "tests" }, pattern = "_spec", lpath = "./tests/?.lua;./tests/?/init.lua",
+           ["auto-insulate"] = true },
+  default = { verbose = true },
+  ci = { verbose = true, output = "gtest", ["keep-going"] = true },
+}

@@ -156,7 +156,7 @@ prices[region][ruleset][house][itemID] = {
 
 ### Startup check
 
-The game writes whatever is in memory at logout, so an addon cannot stop a nil load from replacing the file. Instead, each character's per-character file (`ForevernomicsChar`, a different file from the account-wide `ForevernomicsDB`) records the account DB's last-seen save time and item count. If `ForevernomicsDB` loads empty while the character marker says data existed, the addon warns the player (so they can restore the account file from a backup before logging out) and carries on without crashing. The M0 cold-start test checks that the marker survives when the account DB is lost.
+The game writes whatever is in memory at logout, so an addon cannot stop a nil load from replacing the file. Instead, each character's per-character file (`ForevernomicsChar`, a different file from the account-wide `ForevernomicsDB`) records the account DB's last-seen save time and item count. If `ForevernomicsDB` loads empty while the character marker says data existed, the addon warns the player (so they can exit at once, without /reload, and restore the account file from a backup before logging in again, because the client writes the empty in-memory DB at exit) and carries on without crashing. The M0 cold-start test checks that the marker survives when the account DB is lost.
 
 ---
 

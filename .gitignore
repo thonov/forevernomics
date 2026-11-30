@@ -1,0 +1,8 @@
+.lua/
+.luarocks/
+.install/
+lua_modules/
+luacov.*.out
+__pycache__/
+.pytest_cache/
+.venv/

@@ -201,11 +201,11 @@ Probe.CHECKS = {
   { "P12", p12 }, { "P13", p13 }, { "P14", p14 }, { "P15", p15 }, { "P16", p16 }, { "P17", p17 },
 }
 
--- Runs one check under pcall; a failure becomes an error line.
-local function emitCheck(run, tag, fn)
-  local ok, fields = pcall(fn)
-  if not ok then fields = { { "error", tostring(fields) } } end
-  Probe.Emit(run, Probe.Line(tag, fields))
+-- Runs one check and formats its line under pcall; a failure in either becomes an error line.
+function Probe.EmitCheck(run, tag, fn)
+  local ok, line = pcall(function() return Probe.Line(tag, fn()) end)
+  if not ok then line = Probe.Line(tag, { { "error", tostring(line) } }) end
+  Probe.Emit(run, line)
 end
 
 -- Subcommands ----------------------------------------------------------------------------------------
@@ -218,7 +218,7 @@ end
 
 local function runAnywhere()
   local run = Probe.NewRun("")
-  for _, check in ipairs(Probe.CHECKS) do emitCheck(run, check[1], check[2]) end
+  for _, check in ipairs(Probe.CHECKS) do Probe.EmitCheck(run, check[1], check[2]) end
   local fields = { { "n", #Probe.CHECKS } }
   if ns.State and ns.State.ahOpen then
     fields[#fields + 1] = { "ah", "open" }
@@ -233,7 +233,7 @@ local function runQuest(rest)
   local words, ids = ns.Util.Words(rest), {}
   for _, w in ipairs(words) do ids[#ids + 1] = toID(w) end
   if #words == 0 or #ids ~= #words then return false end
-  emitCheck(Probe.NewRun("quest " .. rest), "P08", function()
+  Probe.EmitCheck(Probe.NewRun("quest " .. rest), "P08", function()
     local API = ns.API
     local fields = { { "dailyReset", API.GetSecondsUntilDailyReset() } }
     for _, id in ipairs(ids) do
@@ -248,7 +248,7 @@ local function runItem(rest)
   local words = ns.Util.Words(rest)
   local id = #words == 1 and toID(words[1]) or nil
   if not id then return false end
-  emitCheck(Probe.NewRun("item " .. rest), "PI", function()
+  Probe.EmitCheck(Probe.NewRun("item " .. rest), "PI", function()
     local API = ns.API
     local item = API.GetItem(id) or {}
     return {

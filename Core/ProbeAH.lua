@@ -11,6 +11,8 @@ Probe.SEARCH_TIMEOUT = 5
 
 local RESULT_EVENT = "COMMODITY_SEARCH_RESULTS_UPDATED"
 local BLOCK_EVENTS = { "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }
+local CLOSED_EVENT = "AUCTION_HOUSE_CLOSED"
+local THROTTLE_EVENT = "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED"
 
 local function p04()
   local API = ns.API
@@ -42,43 +44,52 @@ local function p18()
   }
 end
 
-local function emitCheck(run, tag, fn)
-  local ok, fields = pcall(fn)
-  if not ok then fields = { { "error", tostring(fields) } } end
-  Probe.Emit(run, Probe.Line(tag, fields))
-end
-
+-- Events that arrive before the search is sent (sentAt == nil) are ignored: they cannot answer item 1.
 function Probe.SearchTest(run)
   local API, Events, id = ns.API, ns.Events, Probe.AH_TEST_ITEM
-  local done, sentAt = false, nil
-  local onResult, onBlock
+  local done, sentAt, throttleDrop = false, nil, false
+  local onResult, onBlock, onClosed, onThrottle
 
   local function finish(fields, withResults)
     if done then return end
     done = true
     Events.Off(RESULT_EVENT, onResult)
     for _, e in ipairs(BLOCK_EVENTS) do Events.Off(e, onBlock) end
+    Events.Off(CLOSED_EVENT, onClosed)
+    Events.Off(THROTTLE_EVENT, onThrottle)
+    fields[#fields + 1] = { "throttleDrop", throttleDrop }
     Probe.Emit(run, Probe.Line("P01", fields))
-    if withResults then emitCheck(run, "P18", p18) end
+    if withResults then Probe.EmitCheck(run, "P18", p18) end
     Probe.Emit(run, Probe.Line("END", { { "ah", "done" } }))
   end
 
+  local function abort()
+    finish({ { "searchFromTimer", "ABORTED" }, { "reason", "ah-closed" } }, false)
+  end
+
   function onResult(_, itemID)
-    if itemID ~= id or done then return end
-    local dt = API.GetTime() - (sentAt or API.GetTime())
+    if itemID ~= id or done or sentAt == nil then return end
+    local dt = API.GetTime() - sentAt
     finish({ { "searchFromTimer", "OK" }, { "item", id }, { "dt", string.format("%.2fs", dt) } }, true)
   end
 
   function onBlock(_, addonName, fn)
-    if addonName ~= ns.ADDON_NAME then return end
+    if addonName ~= ns.ADDON_NAME or sentAt == nil then return end
     finish({ { "searchFromTimer", "BLOCKED" }, { "fn", fn } }, false)
   end
 
+  function onClosed() abort() end
+
+  function onThrottle() throttleDrop = true end
+
   Events.On(RESULT_EVENT, onResult)
   for _, e in ipairs(BLOCK_EVENTS) do Events.On(e, onBlock) end
+  Events.On(CLOSED_EVENT, onClosed)
+  Events.On(THROTTLE_EVENT, onThrottle)
 
   API.After(Probe.SEARCH_DELAY, function()
     if done then return end
+    if not (ns.State and ns.State.ahOpen) then return abort() end
     sentAt = API.GetTime() -- before the call: a block event can arrive from inside it
     local ok, err = API.SendCommoditySearch(id)
     if done then return end
@@ -102,9 +113,9 @@ function Probe.RunAH(run)
   for _, check in ipairs(Probe.CHECKS) do
     if check[1] == "P02" then p02 = check[2] elseif check[1] == "P14" then p14 = check[2] end
   end
-  emitCheck(run, "P04", p04)
-  emitCheck(run, "P02", p02)
-  emitCheck(run, "P03", p03)
-  emitCheck(run, "P14", p14)
+  Probe.EmitCheck(run, "P04", p04)
+  Probe.EmitCheck(run, "P02", p02)
+  Probe.EmitCheck(run, "P03", p03)
+  Probe.EmitCheck(run, "P14", p14)
   Probe.SearchTest(run)
 end

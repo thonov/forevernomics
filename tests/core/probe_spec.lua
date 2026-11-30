@@ -88,6 +88,21 @@ describe("Probe", function()
     assert.equals('FN END n=12 ah=closed hint="at an Auction House run /fn probe ah"', p[#p])
   end)
 
+  it("a value that fails to format yields an error line and the run continues", function()
+    local bad = setmetatable({}, { __tostring = function() error("bad value", 0) end })
+    fake.GetBuildInfo = function() return { interface = bad } end
+    local p = run("probe")
+    assert.equals('FN P00 error="bad value"', p[2])
+    assert.equals('FN END n=12 ah=closed hint="at an Auction House run /fn probe ah"', p[#p])
+  end)
+
+  it("EmitCheck is shared by the anywhere and AH probes", function()
+    local r = { lines = {} }
+    Probe.EmitCheck(r, "PX", function() return { { "a", 1 } } end)
+    Probe.EmitCheck(r, "PY", function() error("boom", 0) end)
+    assert.same({ "FN PX a=1", "FN PY error=boom" }, r.lines)
+  end)
+
   it("END shows ah=open at the Auction House", function()
     fake.ctl.fire("AUCTION_HOUSE_SHOW")
     local p = run("probe")

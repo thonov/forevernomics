@@ -6,9 +6,11 @@ local P04 = 'FN P04 map=1453 mapName="Stormwind City" zone="Stormwind City" real
 local P02 = "FN P02 264011=pending 262888=pending 262889=pending 262890=pending 248682=true"
 local P03 = "FN P03 depositItem=2840 qty=1 d1=15 d2=30 d3=60 cut=manual"
 local P14 = 'FN P14 copper=true durations="12 Hours / 24 Hours / 48 Hours"'
-local P01_OK = "FN P01 searchFromTimer=OK item=2840 dt=0.70s"
-local P01_BLOCKED = "FN P01 searchFromTimer=BLOCKED fn=SendSearchQuery()"
-local P01_TIMEOUT = "FN P01 searchFromTimer=NO_RESPONSE timeout=5"
+local P01_OK = "FN P01 searchFromTimer=OK item=2840 dt=0.70s throttleDrop=false"
+local P01_BLOCKED = "FN P01 searchFromTimer=BLOCKED fn=SendSearchQuery() throttleDrop=false"
+local P01_TIMEOUT = "FN P01 searchFromTimer=NO_RESPONSE timeout=5 throttleDrop=false"
+local P01_ABORTED = "FN P01 searchFromTimer=ABORTED reason=ah-closed throttleDrop=false"
+local BLOCK_EVENTS = { "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }
 local P18 = "FN P18 item=2840 total=1234 rows=3 sumLoaded=200 full=false"
 local END = "FN END ah=done"
 
@@ -69,22 +71,109 @@ describe("Probe ah", function()
     assert.equals(P01_OK, ctl.printed[6])
   end)
 
-  it("blocked search", function()
+  for _, blockEvent in ipairs(BLOCK_EVENTS) do
+    it("blocked search (" .. blockEvent .. ")", function()
+      boot()
+      assert.is_true(ctl.registered.ADDON_ACTION_BLOCKED)
+      assert.is_true(ctl.registered.ADDON_ACTION_FORBIDDEN)
+      ctl.advance(0.5)
+      ctl.fire(blockEvent, "forevernomics", "SendSearchQuery()")
+      assert.equals(P01_BLOCKED, ctl.printed[6])
+      assert.equals(END, ctl.printed[7])
+      assert.equals(0, countPrefix("FN P18"))
+    end)
+
+    it("blocked synchronously inside the send (" .. blockEvent .. ")", function()
+      boot({ searchFires = { blockEvent, "forevernomics", "SendSearchQuery()" } })
+      ctl.advance(0.5)
+      ctl.advance(10)
+      assert.equals(1, countPrefix("FN P01"))
+      assert.same({ BEGIN, P04, P02, P03, P14, P01_BLOCKED, END }, ctl.printed)
+      assert.is_nil(ctl.registered.ADDON_ACTION_FORBIDDEN)
+      assert.is_nil(ctl.registered.ADDON_ACTION_BLOCKED)
+    end)
+  end
+
+  it("a Copper Bar result before the send is ignored", function()
     boot()
-    ctl.advance(0.5)
-    ctl.fire("ADDON_ACTION_FORBIDDEN", "forevernomics", "SendSearchQuery()")
-    assert.equals(P01_BLOCKED, ctl.printed[6])
-    assert.equals(END, ctl.printed[7])
-    assert.equals(0, countPrefix("FN P18"))
+    ctl.advance(0.1)
+    ctl.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2840)
+    assert.equals(0, countPrefix("FN P01"))
+    assert.equals(0, #ctl.calls)
+    ctl.advance(0.4)
+    assert.same({ "SendCommoditySearch", 2840 }, ctl.calls[1])
+    ctl.advance(0.7)
+    ctl.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2840)
+    assert.same({ BEGIN, P04, P02, P03, P14, P01_OK, P18, END }, ctl.printed)
   end)
 
-  it("blocked synchronously inside the send", function()
-    boot({ searchFires = { "ADDON_ACTION_FORBIDDEN", "forevernomics", "SendSearchQuery()" } })
-    ctl.advance(0.5)
+  it("our block event before the send is ignored", function()
+    boot()
+    ctl.advance(0.1)
+    ctl.fire("ADDON_ACTION_FORBIDDEN", "forevernomics", "SendSearchQuery()")
+    assert.equals(0, countPrefix("FN P01"))
+    ctl.advance(0.4)
+    assert.equals(1, #ctl.calls)
+    ctl.advance(5)
+    assert.equals(P01_TIMEOUT, ctl.printed[6])
+  end)
+
+  it("AH closed before the send aborts without sending", function()
+    boot()
+    ctl.advance(0.1)
+    ctl.fire("AUCTION_HOUSE_CLOSED")
     ctl.advance(10)
-    assert.equals(1, countPrefix("FN P01"))
-    assert.same({ BEGIN, P04, P02, P03, P14, P01_BLOCKED, END }, ctl.printed)
-    assert.is_nil(ctl.registered.ADDON_ACTION_FORBIDDEN)
+    assert.equals(0, #ctl.calls)
+    assert.same({ BEGIN, P04, P02, P03, P14, P01_ABORTED, END }, ctl.printed)
+  end)
+
+  it("the send timer aborts when the AH is no longer open", function()
+    boot()
+    ns.State.ahOpen = false
+    ctl.advance(10)
+    assert.equals(0, #ctl.calls)
+    assert.same({ BEGIN, P04, P02, P03, P14, P01_ABORTED, END }, ctl.printed)
+  end)
+
+  it("AH closed after the send aborts", function()
+    boot()
+    ctl.advance(0.5)
+    ctl.advance(0.3)
+    ctl.fire("AUCTION_HOUSE_CLOSED")
+    ctl.advance(10)
+    ctl.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2840)
+    assert.equals(1, #ctl.calls)
+    assert.same({ BEGIN, P04, P02, P03, P14, P01_ABORTED, END }, ctl.printed)
+  end)
+
+  it("a throttle drop while pending is reported on P01", function()
+    boot()
+    assert.is_true(ctl.registered.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED)
+    ctl.advance(0.5)
+    ctl.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+    ctl.advance(5)
+    assert.equals("FN P01 searchFromTimer=NO_RESPONSE timeout=5 throttleDrop=true", ctl.printed[6])
+    assert.equals(END, ctl.printed[7])
+    assert.is_nil(ctl.registered.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED)
+  end)
+
+  it("a result just before the timeout is still OK", function()
+    boot()
+    ctl.advance(0.5)
+    ctl.advance(4.99)
+    assert.equals(0, countPrefix("FN P01"))
+    ctl.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2840)
+    assert.equals("FN P01 searchFromTimer=OK item=2840 dt=4.99s throttleDrop=false", ctl.printed[6])
+  end)
+
+  it("NO_RESPONSE appears exactly at SEARCH_DELAY + SEARCH_TIMEOUT", function()
+    boot()
+    local at = ns.Probe.SEARCH_DELAY + ns.Probe.SEARCH_TIMEOUT
+    ctl.advance(at - 0.01)
+    assert.equals(0, countPrefix("FN P01"))
+    ctl.advance(0.01)
+    assert.equals(at, ctl.state.time)
+    assert.equals(P01_TIMEOUT, ctl.printed[6])
   end)
 
   it("another addon's block is ignored", function()
@@ -107,7 +196,7 @@ describe("Probe ah", function()
   it("send error", function()
     boot({ searchOk = false, searchErr = "boom" })
     ctl.advance(0.5)
-    assert.equals("FN P01 searchFromTimer=ERROR err=boom", ctl.printed[6])
+    assert.equals("FN P01 searchFromTimer=ERROR err=boom throttleDrop=false", ctl.printed[6])
     assert.equals(END, ctl.printed[7])
     ctl.advance(10)
     assert.equals(1, countPrefix("FN P01"))

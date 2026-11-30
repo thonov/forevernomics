@@ -1,9 +1,12 @@
 local addon = require("helpers.addon")
 
-local function lostCopy(items, date)
-  return "forevernomics: saved price data did not load. This character last saw " .. items .. " items, saved "
-    .. date .. [[. Exit the game now (no /reload, no character switch), then in WTF\Account\<account>\]]
-    .. [[SavedVariables copy forevernomics.lua.bak over forevernomics.lua before logging in again.]]
+-- At the next login the account file loads as the empty table the last save wrote (DB "emptied" text).
+local function emptiedCopy(items, date)
+  return "forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
+    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
+    .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe folder ]]
+    .. [[now, before any /reload, logout or exit. Then exit the game and copy it from the safe folder over ]]
+    .. [[forevernomics.lua before logging in again.]]
 end
 
 local LOSS = { char = { dbMarker = { savedAt = 1795910400, items = 512 } } }
@@ -62,7 +65,7 @@ describe("Init", function()
     fake.ctl.fire("PLAYER_LOGOUT")
     local _, fake2 = addon.boot({ saved = fake.ctl.state.saved })
     fake2.ctl.fire("ADDON_LOADED", "forevernomics")
-    assert.equals(lostCopy(512, "2026-11-29 00:00"), fake2.ctl.printed[1])
+    assert.equals(emptiedCopy(512, "2026-11-29 00:00"), fake2.ctl.printed[1])
   end)
 
   it("logout refreshes the marker", function()

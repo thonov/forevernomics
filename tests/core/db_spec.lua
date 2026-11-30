@@ -7,10 +7,21 @@ local function P3()
   return { [1] = { PvP = { Alliance = { [2840] = { min = 10 }, [2841] = { min = 5 } }, Neutral = { [2840] = {} } } } }
 end
 
+-- The account file did not load this session (dbWas ~= "table").
 local function lostCopy(items, date)
   return "forevernomics: saved price data did not load. This character last saw " .. items .. " items, saved "
-    .. date .. [[. Exit the game now (no /reload, no character switch), then in WTF\Account\<account>\]]
-    .. [[SavedVariables copy forevernomics.lua.bak over forevernomics.lua before logging in again.]]
+    .. date .. [[. Exit the game now (no /reload, no character switch). Then in WTF\Account\<account>\]]
+    .. [[SavedVariables first copy forevernomics.lua and forevernomics.lua.bak to a safe folder, then copy ]]
+    .. [[forevernomics.lua.bak over forevernomics.lua before logging in again.]]
+end
+
+-- The account file loaded as a table, but empty while the marker says it held items.
+local function emptiedCopy(items, date)
+  return "forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
+    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
+    .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe folder ]]
+    .. [[now, before any /reload, logout or exit. Then exit the game and copy it from the safe folder over ]]
+    .. [[forevernomics.lua before logging in again.]]
 end
 
 local function newerCopy(a, b)
@@ -82,6 +93,14 @@ describe("DB", function()
     it("when the account DB is an empty table", function()
       local st = load({ db = { prices = {} }, char = { dbMarker = { savedAt = M, items = 512 } } })
       assert.equals("LOST", st.verdict)
+      assert.equals("table", st.dbWas)
+      assert.equals(emptiedCopy(512, "2026-11-29 00:00"), fake.ctl.printed[1])
+    end)
+
+    it("when the account DB is invalid", function()
+      local st = load({ db = "corrupt", char = { dbMarker = { savedAt = M, items = 512 } } })
+      assert.equals("LOST", st.verdict)
+      assert.equals(lostCopy(512, "2026-11-29 00:00"), fake.ctl.printed[1])
     end)
 
     it("keeps the marker while the account DB is still empty after a loss", function()
@@ -146,6 +165,26 @@ describe("DB", function()
     assert.equals(1, saved().db.schema)
     assert.equals("x", saved().db.corrupt.schema)
     assert.is_false(st.newerSchema)
+  end)
+
+  it("schema -1e12 is set aside, not migrated from", function()
+    local st
+    assert.has_no.errors(function() st = load({ db = { schema = -1e12, prices = {} } }) end)
+    assert.equals(1, saved().db.schema)
+    assert.equals(-1e12, saved().db.corrupt.schema)
+    assert.is_false(st.newerSchema)
+    assert.same({ "db.schema" }, st.repaired)
+  end)
+
+  it("schema that is not an integer >= 1 is set aside", function()
+    for _, bad in ipairs({ 0, 0.5, 1.5 }) do
+      local st
+      assert.has_no.errors(function() st = load({ db = { schema = bad, prices = {} } }) end)
+      assert.equals(1, saved().db.schema)
+      assert.equals(bad, saved().db.corrupt.schema)
+      assert.is_false(st.newerSchema)
+      assert.same({ "db.schema" }, st.repaired)
+    end
   end)
 
   it("malformed marker", function()

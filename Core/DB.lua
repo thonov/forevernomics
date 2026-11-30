@@ -54,6 +54,11 @@ local function validMarker(m)
   return type(m) == "table" and type(m.savedAt) == "number" and type(m.items) == "number"
 end
 
+-- A schema the migrations can start from: an integer >= 1 (math.huge passes and counts as newer).
+local function validSchema(v)
+  return type(v) == "number" and v >= 1 and v == math.floor(v)
+end
+
 local function kind(v)
   if type(v) == "table" then return "table" end
   if v == nil then return "nil" end
@@ -90,7 +95,7 @@ function DB.Load()
     verdict = "ok"
   end
 
-  local newerSchema = type(db.schema) == "number" and db.schema > ns.SCHEMA_VERSION
+  local newerSchema = validSchema(db.schema) and db.schema > ns.SCHEMA_VERSION
   local status = {
     verdict = verdict, dbWas = dbWas, charWas = charWas, dbItems = dbItems,
     dbSavedAt = type(db.savedAt) == "number" and db.savedAt or nil,
@@ -98,6 +103,13 @@ function DB.Load()
     newerSchema = newerSchema, charLost = false, repaired = {},
   }
 
+  if type(db.schema) == "number" and not validSchema(db.schema) then
+    -- Set aside like a non-number schema, so the migration loop never starts below 1.
+    if type(db.corrupt) ~= "table" then db.corrupt = {} end
+    db.corrupt.schema = db.schema
+    db.schema = nil
+    status.repaired[#status.repaired + 1] = "db.schema"
+  end
   setAside(db, DB.KEYS, DB.DEFAULTS, "db.", status.repaired)
   setAside(char, DB.CHAR_KEYS, DB.CHAR_DEFAULTS, "char.", status.repaired)
   ns.Util.CopyDefaults(db, DB.DEFAULTS)
@@ -114,10 +126,24 @@ function DB.Load()
   DB.lost = verdict == "LOST"
 
   if DB.lost then
-    API.Print(("forevernomics: saved price data did not load. This character last saw %d items, saved %s. "):format(
-      marker.items, API.FormatDate(marker.savedAt) or tostring(marker.savedAt))
-      .. [[Exit the game now (no /reload, no character switch), then in WTF\Account\<account>\SavedVariables ]]
-      .. [[copy forevernomics.lua.bak over forevernomics.lua before logging in again.]])
+    local items, date = marker.items, API.FormatDate(marker.savedAt) or tostring(marker.savedAt)
+    if dbWas ~= "table" then
+      -- The account file did not load this session (nil or not a table).
+      API.Print(("forevernomics: saved price data did not load. This character last saw %d items, saved %s. ")
+        :format(items, date)
+        .. [[Exit the game now (no /reload, no character switch). Then in WTF\Account\<account>\SavedVariables ]]
+        .. [[first copy forevernomics.lua and forevernomics.lua.bak to a safe folder, then copy ]]
+        .. [[forevernomics.lua.bak over forevernomics.lua before logging in again.]])
+    else
+      -- The account file loaded as a table but was already emptied (an earlier save wrote the empty DB): the
+      -- good data may be only in .bak, and the next save rotates the empty file over it.
+      API.Print(("forevernomics: saved price data is empty, but this character last saw %d items, saved %s. ")
+        :format(items, date)
+        .. [[The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
+        .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe ]]
+        .. [[folder now, before any /reload, logout or exit. Then exit the game and copy it from the safe ]]
+        .. [[folder over forevernomics.lua before logging in again.]])
+    end
   end
   if newerSchema then
     API.Print(("forevernomics: saved data comes from a newer version (schema %d; this version reads schema %d). ")

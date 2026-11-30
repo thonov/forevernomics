@@ -128,12 +128,14 @@ function DB.Load()
   if DB.lost then
     local items, date = marker.items, API.FormatDate(marker.savedAt) or tostring(marker.savedAt)
     if dbWas ~= "table" then
-      -- The account file did not load this session (nil or not a table).
+      -- The account file did not load this session (nil or not a table). The safety copy comes first: the
+      -- exit is itself a save and may rotate forevernomics.lua over the older .bak.
       API.Print(("forevernomics: saved price data did not load. This character last saw %d items, saved %s. ")
         :format(items, date)
-        .. [[Exit the game now (no /reload, no character switch). Then in WTF\Account\<account>\SavedVariables ]]
-        .. [[first copy forevernomics.lua and forevernomics.lua.bak to a safe folder, then copy ]]
-        .. [[forevernomics.lua.bak over forevernomics.lua before logging in again.]])
+        .. [[Now, before any /reload, logout or exit, alt-tab out and copy forevernomics.lua and ]]
+        .. [[forevernomics.lua.bak from WTF\Account\<account>\SavedVariables to a safe folder. Then exit the game ]]
+        .. [[(no /reload, no character switch). Before logging in again, copy the saved forevernomics.lua back ]]
+        .. [[over forevernomics.lua, or the saved forevernomics.lua.bak if that file is missing or empty.]])
     else
       -- The account file loaded as a table but was already emptied (an earlier save wrote the empty DB): the
       -- good data may be only in .bak, and the next save rotates the empty file over it.

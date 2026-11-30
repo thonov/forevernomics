@@ -68,6 +68,12 @@ describe("Probe", function()
       p[6])
   end)
 
+  it("an empty tooltip prints pending, not an empty string", function()
+    boot({ items = { [2840] = { name = "Copper Bar", tooltip = {} } } })
+    local p = run("probe item 2840")
+    assert.equals("tip=pending", p[2]:match("tip=.*$"))
+  end)
+
   it("P16 finds an Auctionator fork in another folder", function()
     boot({ addonList = { { name = "Auctionator-Forever", title = "Auctionator (Forever fork)" } } })
     local p = run("probe")

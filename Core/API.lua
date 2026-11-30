@@ -248,6 +248,10 @@ function API.GetItemTooltipLines(id)
         lines[#lines + 1] = text
       end
     end
+    -- No lines, or only the client's loading placeholder, means the item data is still pending.
+    local placeholder = rawget(_G, "RETRIEVING_ITEM_INFO")
+    if type(placeholder) ~= "string" then placeholder = "Retrieving item information" end
+    if #lines == 0 or (#lines == 1 and lines[1] == placeholder) then return nil end
     return lines
   end)
 end

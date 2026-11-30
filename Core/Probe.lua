@@ -63,7 +63,7 @@ local function joinN(list, n, sep)
 end
 
 local function joinLines(lines)
-  if type(lines) ~= "table" then return "pending" end
+  if type(lines) ~= "table" or #lines == 0 then return "pending" end
   return joinN(lines, #lines, " / ")
 end
 

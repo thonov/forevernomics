@@ -106,6 +106,22 @@ describe("Core/API.lua", function()
     assert.same({ "Copper Bar" }, API.GetItemTooltipLines(2840))
   end)
 
+  it("tooltip lines are pending (nil) when empty or only the loading placeholder", function()
+    local lines
+    local globals = { C_TooltipInfo = { GetItemByID = function() return { lines = lines } end } }
+    local API = load(globals)
+    lines = {}
+    assert.is_nil(API.GetItemTooltipLines(2840))
+    lines = { { leftText = "Retrieving item information" } }
+    assert.is_nil(API.GetItemTooltipLines(2840))
+    lines = { { leftText = "Copper Bar" } }
+    assert.same({ "Copper Bar" }, API.GetItemTooltipLines(2840))
+    globals.RETRIEVING_ITEM_INFO = "Lade Gegenstandsinformationen"
+    API = load(globals)
+    lines = { { leftText = "Lade Gegenstandsinformationen" } }
+    assert.is_nil(API.GetItemTooltipLines(2840))
+  end)
+
   it("GetCommodityResults sums loaded quantities", function()
     local API = load({ C_AuctionHouse = {
       GetCommoditySearchResultsQuantity = function() return 500 end,

@@ -49,7 +49,7 @@ function API.RegisterSlash(key, commands, handler)
 end
 
 function API.LoadSaved()
-  return ForevernomicsDB, ForevernomicsChar
+  return safe(function() return ForevernomicsDB, ForevernomicsChar end)
 end
 
 function API.StoreSaved(db, char)

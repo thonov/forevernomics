@@ -19,6 +19,7 @@ Core\DB.lua
 # 6 Modules (M3-M6)
 # 7 UI (M2-M5)
 # 8 Core commands
+Core\Probe.lua
 Core\Slash.lua
 # 9 Core\Init.lua (always last)
 Core\Init.lua

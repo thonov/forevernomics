@@ -13,6 +13,7 @@ function Init.Bootstrap()
     ns.VERSION = API.GetAddOnField(ns.ADDON_NAME, "Version") or "dev"
     ns.DB.Load()
     ns.Slash.Register()
+    ns.Probe.RegisterCommand()
     Events.Off("ADDON_LOADED", onAddonLoaded)
   end
 

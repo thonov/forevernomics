@@ -70,6 +70,15 @@ describe("DB", function()
       assert.same({ savedAt = M, items = 512 }, saved().char.dbMarker)
     end)
 
+    it("still warns when the marker date cannot be formatted", function()
+      local st
+      assert.has_no.errors(function()
+        st = load({ char = { dbMarker = { savedAt = 1e300, items = 5 } } })
+      end)
+      assert.equals("LOST", st.verdict)
+      assert.equals("forevernomics: saved price data did not load", fake.ctl.printed[1]:sub(1, 44))
+    end)
+
     it("when the account DB is an empty table", function()
       local st = load({ db = { prices = {} }, char = { dbMarker = { savedAt = M, items = 512 } } })
       assert.equals("LOST", st.verdict)

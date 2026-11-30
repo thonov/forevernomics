@@ -115,7 +115,7 @@ function DB.Load()
 
   if DB.lost then
     API.Print(("forevernomics: saved price data did not load. This character last saw %d items, saved %s. "):format(
-      marker.items, API.FormatDate(marker.savedAt))
+      marker.items, API.FormatDate(marker.savedAt) or tostring(marker.savedAt))
       .. [[Exit the game now (no /reload, no character switch), then in WTF\Account\<account>\SavedVariables ]]
       .. [[copy forevernomics.lua.bak over forevernomics.lua before logging in again.]])
   end

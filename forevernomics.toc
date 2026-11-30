@@ -11,6 +11,7 @@ Core\Constants.lua
 Core\Util.lua
 Core\API.lua
 Core\Events.lua
+Core\DB.lua
 # 2 Data (M1)
 # 3 Market (M2)
 # 4 Providers (M2-M5)

@@ -20,6 +20,7 @@ Core\DB.lua
 # 7 UI (M2-M5)
 # 8 Core commands
 Core\Probe.lua
+Core\ProbeAH.lua
 Core\Slash.lua
 # 9 Core\Init.lua (always last)
 Core\Init.lua

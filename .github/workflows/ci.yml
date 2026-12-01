@@ -1,0 +1,30 @@
+name: CI
+on: { push: {}, pull_request: {}, workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  lua:
+    name: Lua 5.1 - luacheck + busted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: leafo/gh-actions-lua@32909a2dea0a48c433aec79e7fcd31b4cd55800f # v13.1.0
+        with: { luaVersion: "5.1.5", buildCache: "false" }  # PUC 5.1, not LuaJIT; gh-actions-lua#22
+      - uses: leafo/gh-actions-luarocks@1c4a92caecc8f6850f673cbadfd57b3e555417ce # v6.1.1
+        with: { luaRocksVersion: "3.13.0" }
+      - run: luarocks install busted 2.3.0-1 && luarocks install luacheck 1.2.0-1
+      - run: lua -v && busted --version && luacheck --version
+      - run: luacheck . --codes
+      - run: busted --run=ci
+  python:
+    name: Python - pytest + toc check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: tools/requirements-dev.txt }
+      - run: python -m pip install -r tools/requirements-dev.txt
+      - run: python -m pytest tools -q
+      - run: python tools/check_toc.py

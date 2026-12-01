@@ -1,0 +1,26 @@
+## Interface: 16001
+## Title: forevernomics
+## Notes: Auction House prices for Merchant's Favor crates and Craftsman's Writs
+## Author: thonov
+## Version: 0.1.0
+## SavedVariables: ForevernomicsDB
+## SavedVariablesPerCharacter: ForevernomicsChar
+
+# 1 Core foundations
+Core\Constants.lua
+Core\Util.lua
+Core\API.lua
+Core\Events.lua
+Core\DB.lua
+# 2 Data (M1)
+# 3 Market (M2)
+# 4 Providers (M2-M5)
+# 5 Valuation (M3)
+# 6 Modules (M3-M6)
+# 7 UI (M2-M5)
+# 8 Core commands
+Core\Probe.lua
+Core\ProbeAH.lua
+Core\Slash.lua
+# 9 Core\Init.lua (always last)
+Core\Init.lua

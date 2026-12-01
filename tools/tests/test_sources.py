@@ -129,6 +129,27 @@ def test_fetch_waits_between_requests(tmp_path):
     assert cache_path(tmp_path, T, "b").read_bytes() == b"B"
 
 
+def test_fetch_rate_limit_uses_actual_send_time(tmp_path):
+    pin = Pin("t", "github", "r", files={"a": sha(b"A"), "b": sha(b"B"), "c": sha(b"C")},
+              repo="o/r")
+    opener = Opener({"/a": b"A", "/b": b"B", "/c": b"C"})
+    _, sleeps = run_fetch(pin, tmp_path, opener, clock=[0.0, 1.0, 3.5])
+    assert sleeps == [2.0, 2.5]
+
+
+def test_cli_fetch_unpinned_fails_before_any_request(tmp_path, monkeypatch, capsys):
+    src = tmp_path / "sources.json"
+    src.write_text(json.dumps(_doc(waylay={"b": sha(b"B")})), encoding="utf-8")
+    opener = Opener()
+    monkeypatch.setattr(cli.urllib.request, "urlopen", opener)
+    rc = cli.main(["fetch", "--sources", str(src), "--cache", str(tmp_path / "c"),
+                   "--recipes", "wago"])
+    assert rc == 1
+    assert capsys.readouterr().out.strip() == \
+        "error: no pinned sha256 for wago c.csv; rerun fetch with --update-pins"
+    assert opener.calls == []
+
+
 def test_fetch_sends_user_agent_and_timeout(tmp_path):
     opener = Opener()
     run_fetch(T, tmp_path, opener)

@@ -118,8 +118,11 @@ def fetch(pin: Pin, cache: Path, *, opener=urllib.request.urlopen,
             result[file] = got
             continue
         now = clock()
-        if last is not None and min_interval - (now - last) > 0:
-            sleep(min_interval - (now - last))
+        if last is not None:
+            wait = min_interval - (now - last)
+            if wait > 0:
+                sleep(wait)
+                now += wait
         last = now
         data = _download(pin, file, opener)
         got = _sha_bytes(data)

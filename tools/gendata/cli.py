@@ -33,9 +33,16 @@ def cmd_fetch(args) -> int:
     recipes = args.recipes or doc.get("recipeSource", "none")
     fetched = cached = 0
     hashes: dict[str, dict[str, str]] = {}
-    for name in needed_sources(recipes):
+    names = needed_sources(recipes)
+    for name in names:
         if name not in pins:
             raise GenError(f"source not in {args.sources}: {name}")
+        if not args.update_pins:
+            for f, want in pins[name].files.items():
+                if want == "":
+                    raise GenError(f"no pinned sha256 for {name} {f}; "
+                                   "rerun fetch with --update-pins")
+    for name in names:
         pin = pins[name]
         have = sum(1 for f in pin.files if sources.cache_path(args.cache, pin, f).exists())
         cached += have

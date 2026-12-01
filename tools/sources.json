@@ -1,0 +1,40 @@
+{
+  "pinnedAt": "2026-11-30",
+  "recipeSource": "none",
+  "sources": {
+    "warlune": {
+      "kind": "github",
+      "repo": "Warlune/forever-waylaid-addon",
+      "licence": "MIT",
+      "ref": "92c6316feb6298f270b40966c73472d2c21e6ba8",
+      "files": {
+        "data/catalog.json": "3515a0b99e7806d6558e057907021efc3f674a0bf10ba35a27b9856a1d4fe067",
+        "data/recipes.json": "b581f53e108c3e6025ba34652a1ae8ceef7a0e20b662c3fe18acf28b1890545c"
+      }
+    },
+    "waylay": {
+      "kind": "github",
+      "repo": "tylxr59/Waylay",
+      "licence": "MIT",
+      "ref": "7336c4578236f8ed815d5c48aadff02b0e3a91b2",
+      "files": {
+        "data/crates.json": "10c3e1e6dd732eae459cef1915b0844154ada7b4ffad96d976f2e8b494599282",
+        "data/writs.json": "8956cc59d07de39a7064822304da59df00f56acdcb2f4b828037c2ef75c86deb",
+        "data/faction.json": "1b309f3c2b1e65b9c245f0cd7b31a7dc45a0813ab34b2d154075f27cb852622d"
+      }
+    },
+    "wago": {
+      "kind": "wago-db2",
+      "product": "wowf",
+      "ref": "1.60.1.71139",
+      "licence": "Blizzard client data",
+      "files": {
+        "SpellReagents.csv": "",
+        "SpellEffect.csv": "",
+        "SkillLineAbility.csv": "",
+        "SpellName.csv": "",
+        "ItemSparse.csv": ""
+      }
+    }
+  }
+}

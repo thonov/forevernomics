@@ -41,6 +41,24 @@ class _Errors:
         return GenError(f"{self.file}: {section}: {problem}")
 
 
+class _Obj(dict):
+    """A parsed JSON object that remembers duplicate keys (as key paths) found at or below it."""
+
+    dups: list[tuple[str, ...]]
+
+
+def _object_hook(pairs: list[tuple[str, Any]]) -> _Obj:
+    obj = _Obj()
+    obj.dups = []
+    for k, v in pairs:
+        if k in obj:
+            obj.dups.append((k,))
+        obj[k] = v
+        if isinstance(v, _Obj):
+            obj.dups.extend((k, *d) for d in v.dups)
+    return obj
+
+
 def _int(value: Any) -> int | None:
     """An integral JSON number (or integer text) as `int`, else None."""
     if isinstance(value, bool):
@@ -50,10 +68,8 @@ def _int(value: Any) -> int | None:
     if isinstance(value, float) and value.is_integer():
         return int(value)
     if isinstance(value, str):
-        try:
-            return int(value)
-        except ValueError:
-            return None
+        # canonical decimal only: no sign, underscores, whitespace or leading zeros
+        return int(value) if value.isascii() and value.isdigit() and str(int(value)) == value else None
     return None
 
 
@@ -84,11 +100,15 @@ def load(path: Path) -> HandData:
     err = _Errors(path.name)
     try:
         text = path.read_text(encoding="utf-8")
-        doc = json.loads(text)
+        doc = json.loads(text, object_pairs_hook=_object_hook)
     except (OSError, ValueError) as e:
         raise GenError(f"{path.name}: cannot read: {e}") from e
     if not isinstance(doc, dict):
         raise GenError(f"{path.name}: expected a JSON object")
+    if doc.dups:
+        d = doc.dups[0]
+        raise GenError(f"{path.name}: {d[0]}: duplicate" if len(d) == 1
+                       else f"{path.name}: {d[0]}: {d[-1]}: duplicate")
 
     ah_zones: dict[int, dict] = {}
     for k, z in _object(_section(doc, "ahZones", err), "ahZones", err).items():

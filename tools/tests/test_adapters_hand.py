@@ -106,3 +106,36 @@ def test_rejects_missing_section_and_bad_faction(tmp_path):
     p = _write(tmp_path, lambda d: d["factionWrits"]["data"].update({"264089": "Neutral"}))
     with pytest.raises(GenError, match="^hand_data.json: factionWrits: 264089: faction must be Alliance or Horde$"):
         hand.load(p)
+
+
+def _raw(tmp_path, text):
+    p = tmp_path / "hand_data.json"
+    p.write_text(text, encoding="utf-8", newline="\n")
+    return p
+
+
+def _fixture_text():
+    return FIXTURE.read_text(encoding="utf-8")
+
+
+def test_rejects_duplicate_keys(tmp_path):
+    t = _fixture_text().replace('"264136": "Horde"', '"264136": "Horde", "264136": "Alliance"', 1)
+    with pytest.raises(GenError) as e:
+        hand.load(_raw(tmp_path, t))
+    assert str(e.value) == "hand_data.json: factionWrits: 264136: duplicate"
+    t = _fixture_text().replace('"Fees.*.cut": "U"', '"Fees.*.cut": "U", "Fees.*.cut": "L"', 1)
+    with pytest.raises(GenError) as e:
+        hand.load(_raw(tmp_path, t))
+    assert str(e.value) == "hand_data.json: confidence: Fees.*.cut: duplicate"
+    t = _fixture_text().rstrip().rstrip("}") + ', "fees": {"source": "x", "data": {}}}'
+    with pytest.raises(GenError) as e:
+        hand.load(_raw(tmp_path, t))
+    assert str(e.value) == "hand_data.json: fees: duplicate"
+
+
+@pytest.mark.parametrize("key", ["264_089", " 264089 ", "+264089", "0264089", "-1"])
+def test_rejects_non_canonical_keys(tmp_path, key):
+    p = _write(tmp_path, lambda d: d["factionWrits"]["data"].update({key: "Horde"}))
+    with pytest.raises(GenError) as e:
+        hand.load(p)
+    assert str(e.value) == f"hand_data.json: factionWrits: {key}: key must be an integer"

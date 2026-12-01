@@ -7,6 +7,7 @@ import urllib.request
 from pathlib import Path
 
 from . import compare, sources
+from .adapters import wago
 from .luaread import read_data_file
 from .model import GenError
 
@@ -38,6 +39,9 @@ def cmd_fetch(args) -> int:
     for name in names:
         if name not in pins:
             raise GenError(f"source not in {args.sources}: {name}")
+    if "wago" in names:
+        wago.check_forever(pins["wago"])  # before any request, so a Classic build is never downloaded
+    for name in names:
         if not args.update_pins:
             for f, want in pins[name].files.items():
                 if want == "":

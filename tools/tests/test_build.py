@@ -161,6 +161,20 @@ def test_cli_verify_without_data(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "verify: ok (no generated data yet)"
 
 
+@pytest.mark.parametrize("prefix,problem", [
+    (b"-- caf\xe9\n", "not UTF-8 (byte 6)"),
+    (b"\xef\xbb\xbf", "starts with a UTF-8 BOM"),
+])
+def test_cli_build_names_a_badly_encoded_overrides_file(tmp_path, capsys, prefix, problem):
+    ov = tmp_path / "Overrides.lua"
+    ov.write_bytes(prefix + (FIX_DATA / "Overrides.lua").read_bytes())
+    code = cli.main(["build", "--sources", str(FIX / "sources.json"), "--cache", str(FIX / "cache"),
+                     "--data", str(tmp_path), "--hand", str(FIX / "hand_data.json"),
+                     "--recipes", "none", "--no-verify-hashes"])
+    assert code == 1
+    assert capsys.readouterr().out.strip() == f"error: {ov}: {problem}; save it as UTF-8 without BOM"
+
+
 def test_build_is_deterministic(tmp_path):
     a, _ = fixture_build(tmp_path)
     b, _ = fixture_build(tmp_path)

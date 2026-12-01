@@ -290,6 +290,25 @@ def test_cli_fetch_reports_counts_and_updates_pins(tmp_path, monkeypatch, capsys
     assert new["sources"]["wago"]["files"]["c.csv"] == ""
 
 
+def test_cli_fetch_refuses_a_classic_wago_pin_before_any_request(tmp_path, monkeypatch, capsys):
+    doc = _doc(warlune={"a": ""}, waylay={"b": ""})
+    doc["sources"]["wago"].update(product="wow_classic_era", ref="1.15.8.1")
+    src = tmp_path / "sources.json"
+    src.write_text(json.dumps(doc), encoding="utf-8")
+
+    def no_network(req, timeout=None):
+        raise AssertionError("network")
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", no_network)
+    rc = cli.main(["fetch", "--sources", str(src), "--cache", str(tmp_path / "c"),
+                   "--recipes", "wago", "--update-pins"])
+    assert rc == 1
+    assert capsys.readouterr().out.strip() == (
+        "error: wago: wow_classic_era 1.15.8.1 is not a Forever build; "
+        "Classic recipes are not allowed (design §6)")
+    assert not (tmp_path / "c").exists()
+
+
 def test_cli_fetch_reports_errors(tmp_path, capsys):
     src = tmp_path / "sources.json"
     src.write_text(json.dumps(_doc(warlune={"a": ""})), encoding="utf-8")

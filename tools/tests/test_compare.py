@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from gendata import overrides as ov
@@ -246,8 +248,13 @@ def test_stub_string_values_are_escaped_literals():
 def test_stub_round_trips_through_parse_overrides():
     p = string_problem()
     line = stub(p).replace('"?"', '"L"')
-    text = ov.TEMPLATE.replace("ns.Data.Overrides = {\n", "ns.Data.Overrides = {\n" + line + "\n")
-    got = parse_overrides(text)
+
+    def wrap(entry):
+        return ov.TEMPLATE.replace("ns.Data.Overrides = {\n", "ns.Data.Overrides = {\n" + entry + "\n")
+
+    with pytest.raises(GenError, match=re.escape("%s: reason still TODO" % p.path)):
+        parse_overrides(wrap(line))
+    got = parse_overrides(wrap(line.replace('"TODO"', '"checked in game"')))
     assert got[p.path].seen == p.seen
     assert got[p.path].value == "Expert"
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from .luaread import read_data_file
 from .model import GenError
+from .sources import read_text
 
 TEMPLATE = """\
 -- HAND-EDITED. Settled source conflicts for tools/gen_data.py (design §6).
@@ -55,6 +56,8 @@ def parse_overrides(text: str, filename: str = "Data/Overrides.lua") -> dict[str
         reason = entry.get("reason")
         if not isinstance(reason, str) or not reason.strip():
             raise fail("missing reason")
+        if reason.strip().casefold() == "todo":
+            raise fail("reason still TODO")
         seen = entry.get("seen")
         if not isinstance(seen, dict) or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in seen.items()
@@ -69,4 +72,4 @@ def load_overrides(path: Path) -> dict[str, Override]:
         raise GenError(
             "Data/Overrides.lua not found; create it with the template in tools/gendata/overrides.py"
         )
-    return parse_overrides(path.read_text(encoding="utf-8"))
+    return parse_overrides(read_text(path))

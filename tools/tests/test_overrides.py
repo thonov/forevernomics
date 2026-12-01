@@ -53,6 +53,10 @@ def test_record_presence_override():
         ('["Crates.1"] = { value = 1, confidence = "C", reason = "", seen = {} },', "Crates.1: missing reason"),
         ('["Crates.1"] = { value = 1, confidence = "C", seen = {} },', "Crates.1: missing reason"),
         (
+            '["Crates.1"] = { value = 1, confidence = "L", reason = " todo ", seen = {} },',
+            "Crates.1: reason still TODO",
+        ),
+        (
             '["Crates.1"] = { value = 1, confidence = "C", reason = "r", seen = { a = 1 } },',
             "Crates.1: seen must map source names to strings",
         ),
@@ -80,3 +84,26 @@ def test_load_reads_file(tmp_path):
     p = tmp_path / "Overrides.lua"
     p.write_text(_wrap(GOOD), encoding="utf-8", newline="\n")
     assert list(load_overrides(p)) == ["Crates.248690.favor"]
+
+
+def test_stub_reason_is_rejected():
+    stub = '["Crates.1"] = { value = 1, confidence = "L", reason = "TODO", seen = { a = "1" } },'
+    with pytest.raises(GenError) as e:
+        parse_overrides(_wrap(stub))
+    assert str(e.value) == "Data/Overrides.lua: Crates.1: reason still TODO"
+
+
+def test_load_rejects_non_utf8(tmp_path):
+    p = tmp_path / "Overrides.lua"
+    p.write_bytes(b"-- caf\xe9 (cp1252)\n" + _wrap(GOOD).encode("utf-8"))
+    with pytest.raises(GenError) as e:
+        load_overrides(p)
+    assert str(e.value) == f"{p}: not UTF-8 (byte 6); save it as UTF-8 without BOM"
+
+
+def test_load_rejects_utf8_bom(tmp_path):
+    p = tmp_path / "Overrides.lua"
+    p.write_bytes(b"\xef\xbb\xbf" + _wrap(GOOD).encode("utf-8"))
+    with pytest.raises(GenError) as e:
+        load_overrides(p)
+    assert str(e.value) == f"{p}: starts with a UTF-8 BOM; save it as UTF-8 without BOM"

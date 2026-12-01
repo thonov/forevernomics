@@ -64,6 +64,18 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
+def read_text(path) -> str:
+    """A UTF-8 text file (no BOM) with CRLF normalised to LF; bad encodings are a GenError naming the file."""
+    data = Path(path).read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise GenError(f"{path}: not UTF-8 (byte {e.start}); save it as UTF-8 without BOM") from e
+    if text.startswith("﻿"):
+        raise GenError(f"{path}: starts with a UTF-8 BOM; save it as UTF-8 without BOM")
+    return text.replace("\r\n", "\n")
+
+
 def _sha_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

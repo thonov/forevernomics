@@ -16,7 +16,7 @@ from .luaemit import emit_file
 from .luaread import read_data_file
 from .model import GenError, Recipe, SourceData, make_path
 from .overrides import parse_overrides
-from .sources import sha256_text
+from .sources import read_text, sha256_text
 from .tracked import build_tracked, closure, recipes_by_item
 
 GENERATED = ("Meta", "Crates", "Writs", "Rewards", "Recipes", "Vendor", "Tracked", "AHZones", "Fees")
@@ -36,10 +36,6 @@ class BuildResult:
     stamp: str = ""
     counts: dict[str, int] = field(default_factory=dict)
     recipe_source: str = "none"
-
-
-def read_text(path: Path) -> str:
-    return Path(path).read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def _short(text: str) -> str:

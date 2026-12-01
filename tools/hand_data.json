@@ -1,0 +1,126 @@
+{
+  "ahZones": {
+    "source": "design \u00a73 [U, assumed from Classic]. These are the Classic uiMapIDs of Stranglethorn Vale, Tanaris and Winterspring. The M0 probe P04 (map=, real=, sub=) confirms or corrects them.",
+    "data": {
+      "1434": {
+        "house": "Neutral",
+        "zone": "Stranglethorn Vale",
+        "subzone": "Booty Bay"
+      },
+      "1446": {
+        "house": "Neutral",
+        "zone": "Tanaris",
+        "subzone": "Gadgetzan"
+      },
+      "1452": {
+        "house": "Neutral",
+        "zone": "Winterspring",
+        "subzone": "Everlook"
+      }
+    }
+  },
+  "fees": {
+    "source": "design \u00a71 [U]. Deposits come from the API (D6).",
+    "data": {
+      "Alliance": {
+        "cut": 0.05
+      },
+      "Horde": {
+        "cut": 0.05
+      },
+      "Neutral": {
+        "cut": 0.15
+      }
+    }
+  },
+  "rewards": {
+    "source": "docs/research/favor-system.md \u00a73 and \u00a74; design \u00a74 (0.5s per Favor).",
+    "data": {
+      "currency": {
+        "favorCurrency": 3402
+      },
+      "silver": {
+        "perFavor": 50
+      },
+      "Journeyman": {
+        "pouchItem": 284584,
+        "sealedWrit": 262888
+      },
+      "Expert": {
+        "pouchItem": 284585,
+        "sealedWrit": 262889
+      },
+      "Artisan": {
+        "pouchItem": 284586,
+        "sealedWrit": 262890
+      }
+    }
+  },
+  "factionWrits": {
+    "source": "WritPlanner via research \u00a73 [U]. 264159 is left out because WritPlanner contradicts itself; checked in game (design \u00a77 item 13).",
+    "data": {
+      "264136": "Horde",
+      "264139": "Horde",
+      "264156": "Alliance"
+    }
+  },
+  "vendorItems": {
+    "source": "Warlune ledger generate-recipes.mjs vendorReagents (MIT), plus Crate-O-Matic addon.vendorPrices (MIT): 159, 4399, 10290, 18567. DB2 has no merchant stock data.",
+    "data": [
+      159,
+      2320,
+      2321,
+      2324,
+      2325,
+      2604,
+      2605,
+      2880,
+      3371,
+      3372,
+      3466,
+      3857,
+      4289,
+      4291,
+      4340,
+      4341,
+      4342,
+      4399,
+      4400,
+      4470,
+      6260,
+      6261,
+      8343,
+      8925,
+      10290,
+      14341,
+      18256,
+      18567
+    ]
+  },
+  "excludedSpells": {
+    "source": "decision D2",
+    "data": {
+      "2881": "Light Leather from scraps",
+      "20648": "Medium Leather trade-up",
+      "20649": "Heavy Leather trade-up",
+      "20650": "Thick Leather trade-up",
+      "22331": "Rugged Leather trade-up"
+    }
+  },
+  "confidence": {
+    "source": "design \u00a71, \u00a73, \u00a74; research labels",
+    "data": {
+      "AHZones.*.house": "U",
+      "Fees.*.cut": "U",
+      "Writs.*.faction": "U",
+      "Rewards.*.pouchItem": "U",
+      "Rewards.Journeyman.pouchCopper": "L",
+      "Rewards.Expert.pouchCopper": "L",
+      "Rewards.Artisan.pouchCopper": "U",
+      "Rewards.silver.perFavor": "L",
+      "Rewards.receipt.*": "L",
+      "Rewards.firstCrate.*": "L",
+      "Rewards.currency.*": "L"
+    }
+  }
+}

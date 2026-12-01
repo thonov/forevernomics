@@ -244,18 +244,19 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     meta_sources = {"hand": _short(hd.text), "overrides": _short(ov_text)}
     for name in names:
         meta_sources[name] = pins[name].ref
-    tables["Meta"] = {
+    files = {name: emit_file(name, tables[name], stamp) for name in GENERATED if name != "Meta"}
+    files["Meta"] = emit_file("Meta", {
         "clientBuild": pins["wago"].ref if mode == "wago" else wl.meta["clientBuild"],
         "counts": counts,
         "craftRoute": mode == "wago",
+        "files": {name: _short(text) for name, text in files.items()},
         "generatedAt": doc["pinnedAt"],
         "generator": GENERATOR,
         "recipeSource": mode,
         "sources": meta_sources,
         "stamp": stamp,
-    }
-    files = {name: emit_file(name, tables[name], stamp) for name in GENERATED}
-    return BuildResult(files, [], warnings, stamp, counts, mode)
+    }, stamp)
+    return BuildResult({name: files[name] for name in GENERATED}, [], warnings, stamp, counts, mode)
 
 
 def write_files(result: BuildResult, data_dir: Path) -> None:
@@ -276,6 +277,12 @@ def write_files(result: BuildResult, data_dir: Path) -> None:
 
 
 def verify(data_dir: Path, sources_file: Path, hand_file: Path) -> list[str]:
+    """Check the generated Data/*.lua against Meta.lua and the current inputs.
+
+    Every generated file must exist, carry Meta's stamp and match the content digest Meta records for it
+    (so a hand edit is caught), and Meta's stamp must equal the stamp of the current sources.json pins,
+    hand data and Overrides.lua. A data dir with no generated file at all passes (nothing built yet).
+    """
     data_dir = Path(data_dir)
     ov_path = data_dir / "Overrides.lua"
     if not ov_path.is_file():
@@ -283,8 +290,7 @@ def verify(data_dir: Path, sources_file: Path, hand_file: Path) -> list[str]:
                        "tools/gendata/overrides.py")
     ov_text = read_text(ov_path)
     parse_overrides(ov_text)
-    meta_path = data_dir / "Meta.lua"
-    if not meta_path.is_file():
+    if not any((data_dir / f"{name}.lua").is_file() for name in GENERATED):
         return []
     errors: list[str] = []
     texts = {}
@@ -305,6 +311,16 @@ def verify(data_dir: Path, sources_file: Path, hand_file: Path) -> list[str]:
         got = m.group(1) if m else "(none)"
         if got != want:
             errors.append(f"stamp mismatch: Data/{name}.lua has {got}, Data/Meta.lua has {want}")
+    digests = meta.get("files")
+    if not isinstance(digests, dict):
+        errors.append("stale data: Data/Meta.lua has no file digests; rerun gen_data.py build")
+        digests = None
+    for name in GENERATED:
+        if name == "Meta" or name not in texts or digests is None:
+            continue
+        if digests.get(name) != _short(texts[name]):
+            errors.append(f"edited generated file: Data/{name}.lua; put the change in Data/Overrides.lua "
+                          "or tools/hand_data.json and rerun gen_data.py build")
     doc, _pins = sources.load_pins(sources_file)
     now = compute_stamp(doc, hand.load(hand_file).text, ov_text, meta.get("recipeSource", "none"))
     if now != want:

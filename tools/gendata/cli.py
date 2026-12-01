@@ -116,7 +116,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--recipes", choices=["none", "wago"], default=None)
     b.add_argument("--no-verify-hashes", action="store_true")
     b.set_defaults(func=cmd_build)
-    v = sub.add_parser("verify", help="check that Data/*.lua matches its sources")
+    v = sub.add_parser("verify", help="check that every generated Data/*.lua exists, is unedited (content digest "
+                                      "in Meta.lua) and carries the stamp of the current pins, hand data and "
+                                      "Overrides.lua")
     v.add_argument("--sources", type=Path, default=d["sources"])
     v.add_argument("--data", type=Path, default=d["data"])
     v.add_argument("--hand", type=Path, default=d["hand"])

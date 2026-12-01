@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -236,6 +237,53 @@ def test_verify_reports_missing_and_mismatched_files(tmp_path):
     errors = verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json")
     assert "missing generated file: Data/Fees.lua" in errors
     assert any(e.startswith("stamp mismatch: Data/Crates.lua has 0") for e in errors)
+
+
+def test_meta_records_a_digest_of_every_other_generated_file(tmp_path):
+    result, d = fixture_build(tmp_path)
+    digests = d["Meta"]["files"]
+    assert sorted(digests) == sorted(n for n in GENERATED if n != "Meta")
+    for name, digest in digests.items():
+        assert re.fullmatch(r"[0-9a-f]{12}", digest)
+        assert digest == hashlib.sha256(result.files[name].encode("utf-8")).hexdigest()[:12]
+
+
+def test_verify_reports_an_edited_generated_file(tmp_path):
+    result, _ = fixture_build(tmp_path)
+    write_files(result, tmp_path)
+    fees = tmp_path / "Fees.lua"
+    text = fees.read_text(encoding="utf-8")
+    assert "cut = 0.15" in text
+    fees.write_text(text.replace("cut = 0.15", "cut = 0.99", 1), encoding="utf-8", newline="\n")
+    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json") == [
+        "edited generated file: Data/Fees.lua; put the change in Data/Overrides.lua or "
+        "tools/hand_data.json and rerun gen_data.py build"]
+
+
+def test_cli_verify_reports_an_edited_generated_file(tmp_path, capsys):
+    result, _ = fixture_build(tmp_path)
+    write_files(result, tmp_path)
+    crates = tmp_path / "Crates.lua"
+    crates.write_text(crates.read_text(encoding="utf-8").replace("favor = 15", "favor = 16", 1),
+                      encoding="utf-8", newline="\n")
+    assert cli.main(["verify", "--sources", str(FIX / "sources.json"), "--data", str(tmp_path),
+                     "--hand", str(FIX / "hand_data.json")]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "edited generated file: Data/Crates.lua; put the change in Data/Overrides.lua or "
+        "tools/hand_data.json and rerun gen_data.py build"]
+
+
+def test_verify_reports_missing_meta_next_to_other_generated_files(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    result, _ = fixture_build(work)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "Overrides.lua").write_text(TEMPLATE, encoding="utf-8", newline="\n")
+    (data / "Crates.lua").write_text(result.files["Crates"], encoding="utf-8", newline="\n")
+    errors = verify(data, FIX / "sources.json", FIX / "hand_data.json")
+    assert errors[0] == "missing generated file: Data/Meta.lua"
+    assert errors == ["missing generated file: Data/%s.lua" % n for n in GENERATED if n != "Crates"]
 
 
 def test_write_files_leaves_overrides_and_no_part_files(tmp_path):

@@ -6,6 +6,7 @@ ns.Data.Meta = {
   clientBuild = "1.60.1.fixture",
   counts = { crates = 3, recipes = 7, tracked = 34, vendor = 1, writs = 3 },
   craftRoute = true,
+  files = { AHZones = "bd9df50db0db", Crates = "4991ec91221e", Fees = "c23e2c795a24", Recipes = "5c5253bb9bfe", Rewards = "51deaabbddcf", Tracked = "2069ceb2684e", Vendor = "d42f2ab00fda", Writs = "52b336d833cb" },
   generatedAt = "2026-11-30",
   generator = "tools/gen_data.py 1",
   recipeSource = "wago",

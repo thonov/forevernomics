@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
 from .luaemit import lua_inline
-from .model import Key, SourceData, make_path
+from .model import GenError, Key, SourceData, make_path
 from .overrides import Override
 
 IGNORED_FIELDS = frozenset({"name"})
@@ -140,10 +140,12 @@ def resolve(
             text = "REVIEW %s seen %s now %s" % (path, _pairs(o.seen, order), _pairs(now, order))
             out.problems.append(Problem("REVIEW", path, text, dict(now), first[path]))
             continue
+        rest = path[len(prefix):].split(".")
+        if len(rest) == 1 and not isinstance(o.value, bool):
+            raise GenError("Data/Overrides.lua: %s: record override value must be true or false" % path)
         out.used.add(path)
         if o.confidence != "C":
             out.conf[path] = o.confidence
-        rest = path[len(prefix):].split(".")
         key = next(k for k in keys if str(k) == rest[0])
         if len(rest) == 1:
             keep[key] = bool(o.value)

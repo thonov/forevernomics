@@ -1,7 +1,9 @@
+import pytest
+
 from gendata import overrides as ov
 from gendata.compare import Problem, report, resolve, stub
 from gendata.luaemit import lua_inline
-from gendata.model import SourceData
+from gendata.model import GenError, SourceData
 from gendata.overrides import Override, parse_overrides
 
 CRATE_FIELDS = frozenset({"name", "tier", "level", "favor", "options"})
@@ -184,6 +186,16 @@ def test_record_override_false_drops_record():
     assert 248700 in res.records
     assert res.problems == []
     assert res.used == {"Crates.248700"}
+
+
+@pytest.mark.parametrize("bad", [0, "false", 1])
+def test_record_override_value_must_be_bool(bad):
+    srcs = pair({}, {248700: crate()})
+    with pytest.raises(GenError) as e:
+        resolve("Crates", srcs, {"Crates.248700": rec_override(bad)})
+    assert str(e.value) == (
+        "Data/Overrides.lua: Crates.248700: record override value must be true or false"
+    )
 
 
 def test_record_override_label_is_recorded():

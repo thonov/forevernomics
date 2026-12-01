@@ -4,7 +4,9 @@ World of Warcraft and Blizzard Entertainment are trademarks of Blizzard Entertai
 
 ## Data sources
 
-Filled in M1: each source with URL, licence, pinned commit and what is used.
+- **Warlune forever-waylaid-addon** (<https://github.com/Warlune/forever-waylaid-addon>). MIT, Copyright (c) 2026 Anthony Dill. Pinned commit `92c6316f`. Used: crates and writs from `data/catalog.json`.
+- **Waylay** (<https://github.com/tylxr59/Waylay>). MIT, Copyright (c) 2026 tylxr. Pinned commit `7336c457`. Used: crates, writs and reward constants. Its data cites Method.gg and Wowhead guides as upstream; our tools never access Wowhead.
+- **Hand data** (`tools/hand_data.json`). Sources are listed per section in that file. The vendor-reagent list (`vendorItems`) comes from the vendorReagents list in the Warlune ledger's `generate-recipes.mjs` (Warlune/forever-waylaid-addon, MIT, see above) plus `vendorPrices` from Crate-O-Matic (<https://github.com/robertwaltham/Crate-O-Matic>, MIT).
 
 ## Code
 
@@ -13,3 +15,30 @@ No third-party code is included.
 ## Research references
 
 Background research and its sources are in [`docs/research/`](docs/research/).
+
+## MIT permission notice
+
+The MIT-licensed data above (Warlune forever-waylaid-addon, Waylay and Crate-O-Matic) is used under this notice:
+
+```
+Copyright (c) 2026 Anthony Dill
+Copyright (c) 2026 tylxr
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

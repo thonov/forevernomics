@@ -29,11 +29,11 @@
       "ref": "1.60.1.71139",
       "licence": "Blizzard client data",
       "files": {
-        "SpellReagents.csv": "",
-        "SpellEffect.csv": "",
-        "SkillLineAbility.csv": "",
-        "SpellName.csv": "",
-        "ItemSparse.csv": ""
+        "SpellReagents.csv": "be6e987755f7097348eb072073ae3175b3d56016f43f90615a081d33d6affff6",
+        "SpellEffect.csv": "970158fb0ea34695b1d59837a8a612d72b76592f941324372095e1566ea461f2",
+        "SkillLineAbility.csv": "ecdc96fca011a72281802b0a10e6e36dbcc9c072c2dfae93b5ceaa9f31aa74e7",
+        "SpellName.csv": "02128e7f52b8741d2bd144f273cad5e29da384636096087f567db8734a939934",
+        "ItemSparse.csv": "04ef3ef49aed8f98b0ffe357f980b08afd6e32b62ef592afe03e620ab95e6648"
       }
     }
   }

@@ -28,3 +28,4 @@ jobs:
       - run: python -m pip install -r tools/requirements-dev.txt
       - run: python -m pytest tools -q
       - run: python tools/check_toc.py
+      - run: python tools/gen_data.py verify

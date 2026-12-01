@@ -34,11 +34,24 @@ describe("fixture data", function()
 
   it("meta sets the client build for /fn version", function()
     assert.equals(Data.Meta.clientBuild, Data.clientBuild)
-    assert.equals("1.60.1.70009", Data.clientBuild)
+    assert.equals("1.60.1.fixture", Data.clientBuild)
   end)
 
-  it("no craft route without a recipe source", function()
-    assert.is_false(Data.Meta.craftRoute)
-    assert.is_nil(next(Data.Recipes))
+  it("craft route is on", function()
+    assert.is_true(Data.Meta.craftRoute)
+  end)
+
+  it("bronze bar recipe yields 2", function()
+    assert.equals(2, Data.Recipes[2841][1].yield)
+  end)
+
+  it("vendor price is per unit", function()
+    assert.equals(40, Data.Vendor[3372].price)
+  end)
+
+  it("materials stop at level 5", function()
+    for _, t in pairs(Data.Tracked) do
+      assert.is_true(t.level <= 5)
+    end
   end)
 end)

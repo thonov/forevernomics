@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 from pathlib import Path
@@ -11,7 +12,7 @@ from gendata.build import (
 )
 from gendata.compare import Resolved
 from gendata.luaread import read_data_file
-from gendata.model import GenError
+from gendata.model import GenError, Recipe
 from gendata.overrides import TEMPLATE
 from gendata.sources import load_pins
 
@@ -51,7 +52,9 @@ def fixture_build(tmp_path, overrides_text=None, **kw):
 def test_none_mode_end_to_end(tmp_path):
     result, d = fixture_build(tmp_path)
     assert result.problems == []
-    assert result.warnings == ["ignored hand record Writs.264136 (no record in warlune, waylay)"]
+    assert result.warnings == [
+        "ignored hand record Writs.264136 (no record in warlune, waylay)",
+        "override not used in recipe source none: Vendor.3372.price"]
     assert set(result.files) == set(GENERATED)
     tr = d["Tracked"]
     assert tr[8069] == {"level": 1, "maxNeededQty": 200}
@@ -143,7 +146,8 @@ def test_cli_build_success_then_verify(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert code == 0
     assert out[0] == "warning: ignored hand record Writs.264136 (no record in warlune, waylay)"
-    assert re.fullmatch(r"wrote 9 files to .+ \(stamp [0-9a-f]{12}, recipes none, tracked \d+\)", out[1])
+    assert out[1] == "warning: override not used in recipe source none: Vendor.3372.price"
+    assert re.fullmatch(r"wrote 9 files to .+ \(stamp [0-9a-f]{12}, recipes none, tracked \d+\)", out[2])
     assert cli.main(["verify", "--sources", str(FIX / "sources.json"), "--data", str(tmp_path),
                      "--hand", str(FIX / "hand_data.json")]) == 0
     assert re.fullmatch(r"verify: ok \(stamp [0-9a-f]{12}\)", capsys.readouterr().out.strip())
@@ -171,7 +175,8 @@ def test_override_for_unresolved_table_warns(tmp_path):
     assert result.problems == []
     assert result.warnings == [
         "ignored hand record Writs.264136 (no record in warlune, waylay)",
-        "override not used in recipe source none: Recipes.2659"]
+        "override not used in recipe source none: Recipes.2659",
+        "override not used in recipe source none: Vendor.3372.price"]
 
 
 def test_emit_records_conf_for_kept_and_dropped_records():
@@ -262,8 +267,99 @@ def test_unknown_recipe_sources_are_refused(tmp_path, name):
         fixture_build(tmp_path, recipe_source=name)
 
 
-def test_wago_is_not_built_yet(tmp_path):
-    with pytest.raises(GenError, match=re.escape("recipe source wago: not built yet (Task 10)")):
+def test_wago_mode_end_to_end(tmp_path):
+    result, d = fixture_build(tmp_path, recipe_source="wago")
+    assert result.problems == []
+    assert result.warnings == ["ignored hand record Writs.264136 (no record in warlune, waylay)"]
+    assert d["Recipes"][2841] == [{
+        "profession": "Mining", "reagents": [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}],
+        "spell": 2659, "yield": 2, "yieldMax": 2}]
+    assert d["Recipes"][8069][0]["reagents"] == [{"item": 2841, "qty": 1}, {"item": 4377, "qty": 1}]
+    assert d["Vendor"] == {3372: {"price": 40}}
+    assert d["Tracked"][3372] == {"level": 2, "maxNeededQty": 1}
+    assert d["Tracked"][3859] == {"level": 2, "maxNeededQty": 4}
+    assert d["Tracked"][2770] == {"level": 4, "maxNeededQty": 1}
+    assert d["Meta"]["craftRoute"] is True
+    assert d["Meta"]["clientBuild"] == "1.60.1.fixture"
+    assert d["Meta"]["recipeSource"] == "wago"
+    assert d["Meta"]["sources"]["wago"] == "1.60.1.fixture"
+    assert d["Meta"]["counts"]["recipes"] == len(d["Recipes"]) == 7
+    assert d["Meta"]["counts"]["vendor"] == 1
+    assert 11480 not in {v["spell"] for vs in d["Recipes"].values() for v in vs}
+    assert set(d["Recipes"]) <= {i for i, t in d["Tracked"].items() if 1 <= t["level"] <= 4}
+    assert all(t["level"] <= 5 for t in d["Tracked"].values())
+
+
+def test_wago_mode_is_deterministic(tmp_path):
+    a, _ = fixture_build(tmp_path, recipe_source="wago")
+    b, _ = fixture_build(tmp_path, recipe_source="wago")
+    assert a.files == b.files
+
+
+def test_wago_mode_reports_vial_mismatch(tmp_path):
+    result, d = fixture_build(tmp_path, recipe_source="wago",
+                              overrides_text=overrides_without("Vendor.3372.price"))
+    assert [p.text for p in result.problems] == ["MISMATCH Vendor.3372.price wago=40 warlune=200"]
+    assert result.files == {}
+    assert d == {}
+
+
+def with_override(line):
+    return (FIX_DATA / "Overrides.lua").read_text(encoding="utf-8").replace(
+        "ns.Data.Overrides = {\n", "ns.Data.Overrides = {\n" + line + "\n")
+
+
+def test_wago_mode_recipe_field_label_goes_into_variant_conf(tmp_path):
+    text = with_override('  ["Recipes.2659.yieldMin"] = { value = 2, confidence = "L", reason = "x", '
+                         'seen = { wago = "2", warlune = "2" } },')
+    result, d = fixture_build(tmp_path, recipe_source="wago", overrides_text=text)
+    assert result.problems == []
+    assert d["Recipes"][2841][0]["conf"] == {"yield": "L"}
+    assert "conf" not in d["Recipes"][8069][0]
+
+
+def test_wago_mode_recipe_record_label_becomes_conf_record(tmp_path):
+    text = with_override('  ["Recipes.2659"] = { value = true, confidence = "U", reason = "x", '
+                         'seen = { wago = "present", warlune = "present" } },')
+    result, d = fixture_build(tmp_path, recipe_source="wago", overrides_text=text)
+    assert result.problems == []
+    assert d["Recipes"][2841][0]["conf"] == {"record": "U"}
+
+
+def test_wago_mode_recipe_mismatch_gates_everything(tmp_path, monkeypatch):
+    from gendata import build as build_mod
+
+    real = build_mod.warlune.load_recipes
+
+    def skewed(root, excluded):
+        recipes, vendor = real(root, excluded)
+        return [Recipe(2659, 2841, "Mining", 3, 3, r.reagents) if r.spell == 2659 else r
+                for r in recipes], vendor
+
+    monkeypatch.setattr(build_mod.warlune, "load_recipes", skewed)
+    result, d = fixture_build(tmp_path, recipe_source="wago",
+                              overrides_text=overrides_without("Vendor.3372.price"))
+    assert sorted(p.text for p in result.problems) == [
+        "MISMATCH Recipes.2659.yieldMax wago=2 warlune=3",
+        "MISMATCH Recipes.2659.yieldMin wago=2 warlune=3"]
+    assert result.files == {}
+    assert d == {}
+
+
+def test_wago_mode_refuses_a_classic_pin(tmp_path):
+    src = tmp_path / "sources.json"
+    doc = json.loads((FIX / "sources.json").read_text(encoding="utf-8"))
+    doc["sources"]["wago"]["product"] = "wow_classic_era"
+    src.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    with pytest.raises(GenError, match="not a Forever build"):
+        fixture_build(tmp_path, recipe_source="wago", sources_file=src)
+
+
+def test_wago_mode_route_cap_propagates(tmp_path, monkeypatch):
+    from gendata import tracked
+
+    monkeypatch.setattr(tracked, "MAX_ROUTES", 0)
+    with pytest.raises(GenError, match="recipe routes exceed"):
         fixture_build(tmp_path, recipe_source="wago")
 
 

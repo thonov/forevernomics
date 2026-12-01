@@ -1,6 +1,6 @@
 {
   "pinnedAt": "2026-11-30",
-  "recipeSource": "none",
+  "recipeSource": "wago",
   "sources": {
     "warlune": {
       "kind": "github",
@@ -8,7 +8,8 @@
       "licence": "MIT",
       "ref": "fixture",
       "files": {
-        "data/catalog.json": ""
+        "data/catalog.json": "",
+        "data/recipes.json": ""
       }
     },
     "waylay": {

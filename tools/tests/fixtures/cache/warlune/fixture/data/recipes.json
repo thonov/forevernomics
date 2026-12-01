@@ -1,0 +1,191 @@
+{
+  "metadata": {
+    "source": "https://wago.tools/db2",
+    "clientBuild": "1.60.1.70009",
+    "crateCount": 30,
+    "fillOptionCount": 96,
+    "craftedFillOptionCount": 39,
+    "writCount": 150,
+    "verifiedWritTargetCount": 150,
+    "recipeCount": 208,
+    "leafCount": 143,
+    "leaves": {
+      "2838": {
+        "itemId": 2838,
+        "name": "Heavy Stone",
+        "sourceUrl": "https://www.wowhead.com/forever/item=2838"
+      },
+      "2770": {
+        "itemId": 2770,
+        "name": "Copper Ore",
+        "sourceUrl": "https://www.wowhead.com/forever/item=2770"
+      },
+      "2771": {
+        "itemId": 2771,
+        "name": "Tin Ore",
+        "sourceUrl": "https://www.wowhead.com/forever/item=2771"
+      },
+      "2449": {
+        "itemId": 2449,
+        "name": "Earthroot",
+        "sourceUrl": "https://www.wowhead.com/forever/item=2449"
+      },
+      "3356": {
+        "itemId": 3356,
+        "name": "Kingsblood",
+        "sourceUrl": "https://www.wowhead.com/forever/item=3356"
+      },
+      "3372": {
+        "itemId": 3372,
+        "name": "Leaded Vial",
+        "sourceUrl": "https://www.wowhead.com/forever/item=3372",
+        "vendorCopper": 200
+      }
+    }
+  },
+  "recipes": {
+    "8069": {
+      "itemId": 8069,
+      "name": "Crafted Solid Shot",
+      "spellId": 3947,
+      "profession": "Engineering",
+      "skill": 125,
+      "outputMin": 200,
+      "outputMax": 200,
+      "reagents": [
+        {
+          "itemId": 4377,
+          "qty": 1,
+          "name": "Heavy Blasting Powder"
+        },
+        {
+          "itemId": 2841,
+          "qty": 1,
+          "name": "Bronze Bar"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=3947",
+      "skillSource": "https://www.wowhead.com/forever/spell=3947"
+    },
+    "4377": {
+      "itemId": 4377,
+      "name": "Heavy Blasting Powder",
+      "spellId": 3945,
+      "profession": "Engineering",
+      "skill": 125,
+      "outputMin": 1,
+      "outputMax": 1,
+      "reagents": [
+        {
+          "itemId": 2838,
+          "qty": 1,
+          "name": "Heavy Stone"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=3945",
+      "skillSource": "https://www.wowhead.com/forever/spell=3945"
+    },
+    "2841": {
+      "itemId": 2841,
+      "name": "Bronze Bar",
+      "spellId": 2659,
+      "profession": "Mining",
+      "skill": 65,
+      "outputMin": 2,
+      "outputMax": 2,
+      "reagents": [
+        {
+          "itemId": 2840,
+          "qty": 1,
+          "name": "Copper Bar"
+        },
+        {
+          "itemId": 3576,
+          "qty": 1,
+          "name": "Tin Bar"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=2659"
+    },
+    "2840": {
+      "itemId": 2840,
+      "name": "Copper Bar",
+      "spellId": 2657,
+      "profession": "Mining",
+      "skill": 25,
+      "outputMin": 1,
+      "outputMax": 1,
+      "reagents": [
+        {
+          "itemId": 2770,
+          "qty": 1,
+          "name": "Copper Ore"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=2657"
+    },
+    "3576": {
+      "itemId": 3576,
+      "name": "Tin Bar",
+      "spellId": 3304,
+      "profession": "Mining",
+      "skill": 65,
+      "outputMin": 1,
+      "outputMax": 1,
+      "reagents": [
+        {
+          "itemId": 2771,
+          "qty": 1,
+          "name": "Tin Ore"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=3304"
+    },
+    "3391": {
+      "itemId": 3391,
+      "name": "Elixir of Ogre Strength",
+      "spellId": 3188,
+      "profession": "Alchemy",
+      "skill": 150,
+      "outputMin": 1,
+      "outputMax": 1,
+      "reagents": [
+        {
+          "itemId": 2449,
+          "qty": 1,
+          "name": "Earthroot"
+        },
+        {
+          "itemId": 3356,
+          "qty": 1,
+          "name": "Kingsblood"
+        },
+        {
+          "itemId": 3372,
+          "qty": 1,
+          "name": "Leaded Vial"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=3188",
+      "skillSource": "https://www.wowhead.com/forever/spell=3188"
+    },
+    "10498": {
+      "itemId": 10498,
+      "name": "Gyromatic Micro-Adjustor",
+      "spellId": 12590,
+      "profession": "Engineering",
+      "skill": 175,
+      "outputMin": 1,
+      "outputMax": 1,
+      "reagents": [
+        {
+          "itemId": 3859,
+          "qty": 4,
+          "name": "Steel Bar"
+        }
+      ],
+      "sourceUrl": "https://www.wowhead.com/forever/spell=12590",
+      "skillSource": "https://www.wowhead.com/forever/spell=12590"
+    }
+  }
+}

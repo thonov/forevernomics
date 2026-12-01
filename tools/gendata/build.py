@@ -9,19 +9,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sources
-from .adapters import hand, warlune, waylay
+from .adapters import hand, warlune, wago, waylay
 from .cli import needed_sources
 from .compare import Problem, Resolved, resolve
 from .luaemit import emit_file
 from .luaread import read_data_file
-from .model import GenError, make_path
+from .model import GenError, Recipe, SourceData, make_path
 from .overrides import parse_overrides
 from .sources import sha256_text
-from .tracked import build_tracked
+from .tracked import build_tracked, closure, recipes_by_item
 
 GENERATED = ("Meta", "Crates", "Writs", "Rewards", "Recipes", "Vendor", "Tracked", "AHZones", "Fees")
 GENERATOR = "tools/gen_data.py 1"
 RESOLVED_TABLES = ("Crates", "Writs", "Rewards")
+RECIPE_TABLES = ("Recipes", "Vendor")
+# Recipes[spell] source field -> emitted variant field (design §2)
+RECIPE_EMIT_NAMES = {"yieldMin": "yield"}
 _STAMP_LINE = re.compile(r"^-- Stamp: (\S+)$", re.MULTILINE)
 
 
@@ -99,19 +102,54 @@ def _copy_with_conf(table: str, data: dict, conf_for) -> dict:
     return out
 
 
+def _merged_recipes(res: Resolved) -> list[Recipe]:
+    out = []
+    for spell, rec in sorted(res.records.items()):
+        try:
+            out.append(Recipe(int(spell), rec["item"], rec["profession"], rec["yieldMin"], rec["yieldMax"],
+                              tuple((r["item"], r["qty"]) for r in rec["reagents"])))
+        except (KeyError, TypeError) as e:
+            raise GenError(f"Recipes.{spell}: incomplete record after overrides ({e!r})") from e
+    return out
+
+
+def emit_recipes(res: Resolved, tracked: dict[int, dict]) -> dict[int, list[dict]]:
+    """`Recipes[item]` = variants sorted by spell, for tracked items at levels 1-4 only.
+
+    Labels follow the emitted names: `Recipes.<spell>.yieldMin` becomes `conf.yield` of that variant,
+    `Recipes.<spell>` becomes its `conf.record`.
+    """
+    out: dict[int, list[dict]] = {}
+    for spell, rec in sorted(emit_records("Recipes", res).items()):
+        t = tracked.get(rec["item"])
+        if t is None or not 1 <= t["level"] <= 4:
+            continue
+        variant = {"spell": spell, "profession": rec["profession"], "yield": rec["yieldMin"],
+                   "yieldMax": rec["yieldMax"], "reagents": rec["reagents"]}
+        if "conf" in rec:
+            variant["conf"] = {RECIPE_EMIT_NAMES.get(f, f): label for f, label in rec["conf"].items()}
+        out.setdefault(rec["item"], []).append(variant)
+    return out
+
+
+def _only(src: SourceData, table: str, items: set[int]) -> SourceData:
+    kept = {k: v for k, v in src.tables.get(table, {}).items() if k in items}
+    return SourceData(src.name, {table: kept}, src.provides, src.partial, src.meta)
+
+
 def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
           recipe_source: str | None = None, verify_hashes: bool = True) -> BuildResult:
     doc, pins = sources.load_pins(sources_file)
     mode = recipe_source if recipe_source is not None else doc.get("recipeSource", "none")
-    if mode == "wago":
-        raise GenError("recipe source wago: not built yet (Task 10)")
-    if mode != "none":
+    if mode not in ("none", "wago"):
         raise GenError(f"unknown recipe source {mode}; use none or wago")
 
     names = needed_sources(mode)
     for name in names:
         if name not in pins:
             raise GenError(f"source not in {sources_file}: {name}")
+    if mode == "wago":
+        wago.check_forever(pins["wago"])
     for name in names:
         sources.require_cached(pins[name], cache, verify=verify_hashes)
 
@@ -140,12 +178,11 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
 
     problems: list[Problem] = []
     warnings: list[str] = []
-    used: set[str] = set()
     for t in RESOLVED_TABLES:
         problems.extend(resolved[t].problems)
         warnings.extend(resolved[t].warnings)
-        used |= resolved[t].used
-    unused = sorted(p for p in overrides if p.split(".", 1)[0] not in RESOLVED_TABLES)
+    resolved_tables = RESOLVED_TABLES + (RECIPE_TABLES if mode == "wago" else ())
+    unused = sorted(p for p in overrides if p.split(".", 1)[0] not in resolved_tables)
     unused_warnings = [f"override not used in recipe source {mode}: {p}" for p in unused]
 
     stamp = compute_stamp(doc, hand.load(hand_file).text, ov_text, mode)
@@ -157,16 +194,48 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     rewards = resolved["Rewards"].records
     sealed = [rec["sealedWrit"] for _k, rec in sorted(rewards.items(), key=lambda kv: str(kv[0]))
               if "sealedWrit" in rec]
-    tracked, tracked_warnings = build_tracked(crates, writs, sealed, {})
+
+    recipes_res = vendor_res = None
+    by_item: dict[int, list[Recipe]] = {}
+    if mode == "wago":
+        # Recipes resolve before build_tracked and Vendor after it (Vendor is limited to tracked items).
+        # Any problem skips the later stages, so nothing runs on unresolved data.
+        roots = [opt["item"] for c in crates.values() for opt in c["options"]] +                 [w["item"] for w in writs.values()]
+        wago_recipes = wago.load_recipes(root("wago"), hd.excluded_spells)
+        warlune_recipes, warlune_vendor = warlune.load_recipes(root("warlune"), hd.excluded_spells)
+        recipe_sources = []
+        for name, recipes in (("wago", wago_recipes), ("warlune", warlune_recipes)):
+            spells = closure(roots, recipes_by_item(recipes))
+            recipe_sources.append(wago.recipes_source(name, recipes, spells))
+        recipes_res = resolve("Recipes", recipe_sources, overrides, conf_for)
+        problems.extend(recipes_res.problems)
+        warnings.extend(recipes_res.warnings)
+        if not problems:
+            by_item = recipes_by_item(_merged_recipes(recipes_res))
+
+    if problems:
+        return BuildResult({}, problems, warnings + unused_warnings, stamp, {}, mode)
+
+    tracked, tracked_warnings = build_tracked(crates, writs, sealed, by_item)
     warnings.extend(tracked_warnings)
+
+    if mode == "wago":
+        itemsparse = wago.read_csv(root("wago") / "ItemSparse.csv", ["ID", "BuyPrice", "VendorStackCount"])
+        wago_vendor = wago.vendor_source(itemsparse, hd.vendor_items)
+        vendor_sources = [_only(src, "Vendor", set(tracked)) for src in (wago_vendor, warlune_vendor)]
+        vendor_res = resolve("Vendor", vendor_sources, overrides, conf_for)
+        problems.extend(vendor_res.problems)
+        warnings.extend(vendor_res.warnings)
+        if problems:
+            return BuildResult({}, problems, warnings + unused_warnings, stamp, {}, mode)
     warnings.extend(unused_warnings)
 
     tables = {
         "Crates": emit_records("Crates", resolved["Crates"]),
         "Writs": emit_records("Writs", resolved["Writs"]),
         "Rewards": emit_records("Rewards", resolved["Rewards"]),
-        "Recipes": {},
-        "Vendor": {},
+        "Recipes": emit_recipes(recipes_res, tracked) if recipes_res else {},
+        "Vendor": emit_records("Vendor", vendor_res) if vendor_res else {},
         "Tracked": tracked,
         "AHZones": _copy_with_conf("AHZones", hd.ah_zones, conf_for),
         "Fees": _copy_with_conf("Fees", hd.fees, conf_for),
@@ -176,9 +245,9 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     for name in names:
         meta_sources[name] = pins[name].ref
     tables["Meta"] = {
-        "clientBuild": wl.meta["clientBuild"],
+        "clientBuild": pins["wago"].ref if mode == "wago" else wl.meta["clientBuild"],
         "counts": counts,
-        "craftRoute": False,
+        "craftRoute": mode == "wago",
         "generatedAt": doc["pinnedAt"],
         "generator": GENERATOR,
         "recipeSource": mode,

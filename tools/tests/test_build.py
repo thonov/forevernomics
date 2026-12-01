@@ -91,6 +91,24 @@ def test_unresolved_mismatch_is_reported(tmp_path):
     assert d == {}
 
 
+def test_mismatch_on_a_field_tracked_reads_does_not_raise(tmp_path, monkeypatch):
+    from gendata import build as build_mod
+    from gendata.adapters import warlune
+
+    real = warlune.load_catalog
+
+    def nil_options(root):
+        data = real(root)
+        data.tables["Crates"][248682]["options"] = None
+        return data
+
+    monkeypatch.setattr(build_mod.warlune, "load_catalog", nil_options)
+    result, d = fixture_build(tmp_path)
+    assert [p.text.split(" ")[:2] for p in result.problems] == [["MISMATCH", "Crates.248682.options"]]
+    assert result.files == {}
+    assert d == {}
+
+
 def test_build_failure_writes_nothing(tmp_path, capsys):
     def snapshot():
         return {p: p.read_bytes() for root in (FIX, FIX_DATA.parent) for p in root.rglob("*")

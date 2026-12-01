@@ -145,6 +145,13 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
         problems.extend(resolved[t].problems)
         warnings.extend(resolved[t].warnings)
         used |= resolved[t].used
+    unused = sorted(p for p in overrides if p.split(".", 1)[0] not in RESOLVED_TABLES)
+    unused_warnings = [f"override not used in recipe source {mode}: {p}" for p in unused]
+
+    stamp = compute_stamp(doc, hand.load(hand_file).text, ov_text, mode)
+    if problems:
+        return BuildResult({}, problems, warnings + unused_warnings, stamp, {}, mode)
+
     crates = {k: dict(v) for k, v in resolved["Crates"].records.items()}
     writs = {k: dict(v) for k, v in resolved["Writs"].records.items()}
     rewards = resolved["Rewards"].records
@@ -152,12 +159,7 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
               if "sealedWrit" in rec]
     tracked, tracked_warnings = build_tracked(crates, writs, sealed, {})
     warnings.extend(tracked_warnings)
-    unused = sorted(p for p in overrides if p.split(".", 1)[0] not in RESOLVED_TABLES)
-    warnings.extend(f"override not used in recipe source {mode}: {p}" for p in unused)
-
-    stamp = compute_stamp(doc, hand.load(hand_file).text, ov_text, mode)
-    if problems:
-        return BuildResult({}, problems, warnings, stamp, {}, mode)
+    warnings.extend(unused_warnings)
 
     tables = {
         "Crates": emit_records("Crates", resolved["Crates"]),

@@ -6,7 +6,7 @@ World of Warcraft and Blizzard Entertainment are trademarks of Blizzard Entertai
 
 - **Warlune forever-waylaid-addon** (<https://github.com/Warlune/forever-waylaid-addon>). MIT, Copyright (c) 2026 Anthony Dill. Pinned commit `92c6316f`. Used: crates and writs from `data/catalog.json`.
 - **Waylay** (<https://github.com/tylxr59/Waylay>). MIT, Copyright (c) 2026 tylxr. Pinned commit `7336c457`. Used: crates, writs and reward constants. Its data cites Method.gg and Wowhead guides as upstream; our tools never access Wowhead.
-- **Hand data** (`tools/hand_data.json`). Sources are listed per section in that file. The vendor-reagent list (`vendorItems`) comes from the vendorReagents list in the Warlune ledger's `generate-recipes.mjs` (Warlune/forever-waylaid-addon, MIT, see above) plus `vendorPrices` from Crate-O-Matic (<https://github.com/robertwaltham/Crate-O-Matic>, MIT).
+- **Hand data** (`tools/hand_data.json`). Sources are listed per section in that file. The vendor-reagent list (`vendorItems`) comes from vendorReagents in `scripts/generate-recipes.mjs` of Warlune forever-waylaid-ledger (<https://github.com/Warlune/forever-waylaid-ledger>, MIT, Copyright (c) 2026 Warlune), plus `vendorPrices` from Crate-O-Matic (<https://github.com/robertwaltham/Crate-O-Matic>, MIT).
 
 ## Code
 
@@ -18,11 +18,12 @@ Background research and its sources are in [`docs/research/`](docs/research/).
 
 ## MIT permission notice
 
-The MIT-licensed data above (Warlune forever-waylaid-addon, Waylay and Crate-O-Matic) is used under this notice:
+The MIT-licensed data above from Warlune forever-waylaid-addon, Warlune forever-waylaid-ledger and Waylay is used under this notice:
 
 ```
 Copyright (c) 2026 Anthony Dill
 Copyright (c) 2026 tylxr
+Copyright (c) 2026 Warlune
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

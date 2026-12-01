@@ -43,7 +43,7 @@ def _key(k: Any) -> str:
     if isinstance(k, int) and not isinstance(k, bool):
         return "[%d]" % k
     if isinstance(k, str):
-        if _IDENT.match(k) and k not in _KEYWORDS:
+        if _IDENT.fullmatch(k) and k not in _KEYWORDS:
             return k
         return "[%s]" % _lua_str(k)
     raise GenError("unsupported table key type: %s" % type(k).__name__)
@@ -88,7 +88,8 @@ def lua_inline(value: Any) -> str:
 
 def _count_constants(value: Any) -> int:
     if isinstance(value, dict):
-        return sum(_count_constants(v) for v in value.values() if v is not None)
+        # every scalar key is a constant too; no dedup, so this is a safe upper bound
+        return sum(1 + _count_constants(v) for v in value.values() if v is not None)
     if isinstance(value, (list, tuple)):
         return sum(_count_constants(v) for v in value)
     return 1
@@ -96,7 +97,7 @@ def _count_constants(value: Any) -> int:
 
 def emit_file(name: str, table: dict, stamp: str, max_constants: int = 200_000) -> str:
     items = _sorted_items(table)
-    count = sum(_count_constants(v) for _, v in items)
+    count = sum(1 + _count_constants(v) for _, v in items)
     if count > max_constants:
         raise GenError("Data/%s.lua: too many constants for Lua 5.1 (%d)" % (name, count))
     lines = [

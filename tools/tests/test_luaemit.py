@@ -82,3 +82,15 @@ def test_emit_file_is_deterministic():
 def test_constant_limit():
     with pytest.raises(GenError, match="too many constants"):
         emit_file("T", {"a": [1, 2, 3, 4]}, "s", max_constants=3)
+
+
+def test_constant_limit_counts_keys():
+    with pytest.raises(GenError, match="too many constants"):
+        emit_file("T", {1: {}, 2: {}, 3: {}, 4: {}}, "s", max_constants=3)
+    with pytest.raises(GenError, match="too many constants"):
+        emit_file("T", {"a": {"b": 1}}, "s", max_constants=2)
+    emit_file("T", {"a": {"b": 1}}, "s", max_constants=3)
+
+
+def test_key_with_trailing_newline_is_quoted():
+    assert lua_inline({"a" + chr(10): 1}) == '{ ["a' + BS + 'n"] = 1 }'

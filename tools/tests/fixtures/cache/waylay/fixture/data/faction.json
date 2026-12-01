@@ -1,0 +1,62 @@
+{
+  "_source": "Wowhead ACA/DSL guides (guide=34852, 34869), Craftsman's Writs guide (guide=35185), Method.gg reputation guide. Edit when Blizzard changes numbers.",
+  "factions": {
+    "alliance": {
+      "id": 2586,
+      "name": "Azeroth Commerce Authority",
+      "turnIn": "Marcy Baker, Three Corners (Redridge Mountains) 9.6, 70.9"
+    },
+    "horde": {
+      "id": 2587,
+      "name": "Durotar Supply and Logistics",
+      "turnIn": "Dokimi, outside the Crossroads (The Barrens) 50.0, 29.2"
+    }
+  },
+  "standings": [
+    {
+      "name": "Neutral",
+      "size": 3000
+    },
+    {
+      "name": "Friendly",
+      "size": 6000
+    },
+    {
+      "name": "Honored",
+      "size": 12000
+    },
+    {
+      "name": "Revered",
+      "size": 21000
+    },
+    {
+      "name": "Exalted",
+      "size": 999
+    }
+  ],
+  "legacyRepBonus": 0.1,
+  "firstCrate": {
+    "rep": 2000,
+    "favor": 50,
+    "note": "Your first filled crate also gives a Shipping Label: one-time quest for 2,000 rep and 50 Favor."
+  },
+  "receipt": {
+    "itemId": 262902,
+    "name": "Forged Delivery Receipt",
+    "favor": 15,
+    "rep": 50,
+    "minStanding": "Friendly",
+    "note": "Any empty Waylaid Crate works (any tier or quality). No daily or weekly cap known."
+  },
+  "writRepByTier": {
+    "Journeyman": 75,
+    "Expert": 125,
+    "Artisan": 200
+  },
+  "coinPouchCopper": {
+    "_note": "Average coin from the writ's Coin Pouch reward: Wowhead's 'Worth' estimate on each pouch page (checked 2026-11-26).",
+    "Journeyman": 3486,
+    "Expert": 7509,
+    "Artisan": 15047
+  }
+}

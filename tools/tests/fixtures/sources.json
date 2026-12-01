@@ -1,0 +1,39 @@
+{
+  "pinnedAt": "2026-11-30",
+  "recipeSource": "none",
+  "sources": {
+    "warlune": {
+      "kind": "github",
+      "repo": "Warlune/forever-waylaid-addon",
+      "licence": "MIT",
+      "ref": "fixture",
+      "files": {
+        "data/catalog.json": ""
+      }
+    },
+    "waylay": {
+      "kind": "github",
+      "repo": "tylxr59/Waylay",
+      "licence": "MIT",
+      "ref": "fixture",
+      "files": {
+        "data/crates.json": "",
+        "data/writs.json": "",
+        "data/faction.json": ""
+      }
+    },
+    "wago": {
+      "kind": "wago-db2",
+      "product": "wowf",
+      "ref": "1.60.1.fixture",
+      "licence": "Blizzard client data",
+      "files": {
+        "SpellReagents.csv": "",
+        "SpellEffect.csv": "",
+        "SkillLineAbility.csv": "",
+        "SpellName.csv": "",
+        "ItemSparse.csv": ""
+      }
+    }
+  }
+}

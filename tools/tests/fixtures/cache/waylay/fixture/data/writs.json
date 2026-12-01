@@ -1,0 +1,68 @@
+{
+  "_source": "Wowhead Craftsman's Writs guide + every writ's quest objective, checked 2026-11-26 (WoW Forever 1.60.1). Hand-in IDs come from Wowhead quest endpoints and NPC records. Coordinates are zone map %, given only where the guide lacked a hand-in.",
+  "writs": [
+    {
+      "itemId": 264037,
+      "name": "Craftsman's Writ: Crafted Solid Shot",
+      "professions": [
+        "Engineering"
+      ],
+      "tier": "Journeyman",
+      "npc": "Kixxle",
+      "zone": "Wetlands",
+      "questId": 94237,
+      "rep": 75,
+      "requires": [
+        {
+          "itemId": 8069,
+          "name": "Crafted Solid Shot",
+          "qty": 200
+        }
+      ],
+      "requiresSource": "wowhead-quest",
+      "npcId": 8305
+    },
+    {
+      "itemId": 264011,
+      "name": "Craftsman's Writ: Elixir of Ogre's Strength",
+      "professions": [
+        "Alchemy"
+      ],
+      "tier": "Journeyman",
+      "npc": "Sos'mol",
+      "zone": "Alterac Mountains",
+      "questId": 94004,
+      "rep": 75,
+      "requires": [
+        {
+          "itemId": 3391,
+          "name": "Elixir of Ogre Strength",
+          "qty": 1
+        }
+      ],
+      "requiresSource": "wowhead-quest",
+      "npcId": 257281
+    },
+    {
+      "itemId": 264089,
+      "name": "Craftsman's Writ: Gyromatic Micro-Adjuster",
+      "professions": [
+        "Engineering"
+      ],
+      "tier": "Expert",
+      "npc": "Jhordy Lapforge",
+      "zone": "Tanaris",
+      "questId": 94289,
+      "rep": 125,
+      "requires": [
+        {
+          "itemId": 10498,
+          "name": "Gyromatic Micro-Adjuster",
+          "qty": 1
+        }
+      ],
+      "requiresSource": "wowhead-quest",
+      "npcId": 14743
+    }
+  ]
+}

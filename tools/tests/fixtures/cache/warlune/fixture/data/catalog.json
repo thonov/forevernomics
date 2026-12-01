@@ -1,0 +1,129 @@
+{
+  "metadata": {
+    "clientBuild": "1.60.1.70009",
+    "crateSource": "https://daybreakforever.com/static/forever/datamine.json",
+    "writSource": "https://www.wowhead.com/forever/quests/eastern-kingdoms/crafting",
+    "writLevelSource": "ItemSparse.RequiredLevel, Forever client 1.60.1.70009 via https://wago.tools/db2/ItemSparse"
+  },
+  "crates": [
+    {
+      "id": 248682,
+      "name": "Waylaid Crate: Apprentice Herbs",
+      "tier": "Apprentice",
+      "level": 10,
+      "favor": 5,
+      "options": [
+        {
+          "itemId": 2447,
+          "name": "Peacebloom",
+          "qty": 20
+        },
+        {
+          "itemId": 765,
+          "name": "Silverleaf",
+          "qty": 20
+        },
+        {
+          "itemId": 2449,
+          "name": "Earthroot",
+          "qty": 10
+        },
+        {
+          "itemId": 785,
+          "name": "Mageroyal",
+          "qty": 10
+        },
+        {
+          "itemId": 2450,
+          "name": "Briarthorn",
+          "qty": 10
+        }
+      ]
+    },
+    {
+      "id": 248690,
+      "name": "Waylaid Crate: Earthly Expert Herbs",
+      "tier": "Expert",
+      "level": 20,
+      "favor": null,
+      "options": [
+        {
+          "itemId": 3357,
+          "name": "Liferoot",
+          "qty": 20
+        },
+        {
+          "itemId": 3818,
+          "name": "Fadeleaf",
+          "qty": 10
+        },
+        {
+          "itemId": 3821,
+          "name": "Goldthorn",
+          "qty": 10
+        },
+        {
+          "itemId": 3358,
+          "name": "Khadgar's Whisker",
+          "qty": 10
+        }
+      ]
+    },
+    {
+      "id": 248697,
+      "name": "Waylaid Crate: Artisan Ore",
+      "tier": "Artisan",
+      "level": 35,
+      "favor": null,
+      "options": [
+        {
+          "itemId": 7911,
+          "name": "Truesilver Ore",
+          "qty": 10
+        },
+        {
+          "itemId": 10620,
+          "name": "Thorium Ore",
+          "qty": 20
+        },
+        {
+          "itemId": 11370,
+          "name": "Dark Iron Ore",
+          "qty": 20
+        }
+      ]
+    }
+  ],
+  "writs": [
+    {
+      "id": 264037,
+      "name": "Craftsman's Writ: Crafted Solid Shot",
+      "questId": 94237,
+      "targetId": 8069,
+      "targetName": "Crafted Solid Shot",
+      "qty": 200,
+      "rep": 75,
+      "level": 10
+    },
+    {
+      "id": 264011,
+      "name": "Craftsman's Writ: Elixir of Ogre's Strength",
+      "questId": 94004,
+      "targetId": 3391,
+      "targetName": "Elixir of Ogre Strength",
+      "qty": 1,
+      "rep": 75,
+      "level": 10
+    },
+    {
+      "id": 264089,
+      "name": "Craftsman's Writ: Gyromatic Micro-Adjuster",
+      "questId": 94289,
+      "targetId": 10498,
+      "targetName": "Gyromatic Micro-Adjustor",
+      "qty": 1,
+      "rep": 125,
+      "level": 10
+    }
+  ]
+}

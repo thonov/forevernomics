@@ -77,5 +77,23 @@ def test_non_ascii(tmp_path):
     assert "non-ASCII toc" in check(tmp_path)
 
 
+def test_data_meta_first(tmp_path):
+    make_repo(
+        tmp_path,
+        files=("Data/Crates.lua", "Data/Meta.lua"),
+        toc_body="Data\\Crates.lua\nData\\Meta.lua\n",
+    )
+    assert "Data/Meta.lua must be the first Data file" in check(tmp_path)
+
+
+def test_data_overrides_last(tmp_path):
+    make_repo(
+        tmp_path,
+        files=("Data/Overrides.lua", "Data/Fees.lua"),
+        toc_body="Data\\Overrides.lua\nData\\Fees.lua\n",
+    )
+    assert "Data/Overrides.lua must be the last Data file" in check(tmp_path)
+
+
 def test_repo_toc_is_clean():
     assert check(Path(__file__).resolve().parents[2]) == []

@@ -56,6 +56,12 @@ def check(root):
     if INIT in files and files[-1] != INIT:
         errors.append("Core/Init.lua must be the last file")
 
+    data_files = [f for f in files if f.startswith("Data/")]
+    if "Data/Meta.lua" in data_files and data_files[0] != "Data/Meta.lua":
+        errors.append("Data/Meta.lua must be the first Data file")
+    if "Data/Overrides.lua" in data_files and data_files[-1] != "Data/Overrides.lua":
+        errors.append("Data/Overrides.lua must be the last Data file")
+
     for name in REQUIRED:
         if name not in directives:
             errors.append("missing directive: " + name)

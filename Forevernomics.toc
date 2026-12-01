@@ -13,6 +13,7 @@ Core\API.lua
 Core\Events.lua
 Core\DB.lua
 # 2 Data (M1)
+Data\Overrides.lua
 # 3 Market (M2)
 # 4 Providers (M2-M5)
 # 5 Valuation (M3)

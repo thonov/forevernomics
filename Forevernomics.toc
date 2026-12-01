@@ -13,6 +13,15 @@ Core\API.lua
 Core\Events.lua
 Core\DB.lua
 # 2 Data (M1)
+Data\Meta.lua
+Data\Crates.lua
+Data\Writs.lua
+Data\Rewards.lua
+Data\Recipes.lua
+Data\Vendor.lua
+Data\Tracked.lua
+Data\AHZones.lua
+Data\Fees.lua
 Data\Overrides.lua
 # 3 Market (M2)
 # 4 Providers (M2-M5)

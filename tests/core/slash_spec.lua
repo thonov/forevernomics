@@ -23,15 +23,15 @@ describe("Slash", function()
 
   it("version", function()
     Slash.Handle("version")
-    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables none | client 1.60.1.71139 (interface 16001)",
-      printed()[1])
+    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables " .. ns.Data.clientBuild
+      .. " | client 1.60.1.71139 (interface 16001)", printed()[1])
   end)
 
   it("version survives missing build info", function()
     fake.GetBuildInfo = function() return nil end
     Slash.Handle("version")
-    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables none | client ? (interface ?)",
-      printed()[1])
+    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables " .. ns.Data.clientBuild
+      .. " | client ? (interface ?)", printed()[1])
   end)
 
   it("unknown command", function()

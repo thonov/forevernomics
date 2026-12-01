@@ -12,7 +12,7 @@ GOOD = (
 def make_repo(tmp_path, toc_body=None, files=("Core/A.lua",), header=GOOD):
     if toc_body is None:
         toc_body = "".join(f.replace("/", "\\") + "\n" for f in files)
-    (tmp_path / "forevernomics.toc").write_bytes((header + toc_body).encode("ascii"))
+    (tmp_path / "Forevernomics.toc").write_bytes((header + toc_body).encode("ascii"))
     for f in files:
         p = tmp_path / f
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -29,7 +29,7 @@ def test_parse_toc_reads_directives_and_files():
 
 def test_missing_listed_file(tmp_path):
     make_repo(tmp_path, files=("Core/A.lua",))
-    (tmp_path / "forevernomics.toc").write_bytes(
+    (tmp_path / "Forevernomics.toc").write_bytes(
         (GOOD + "Core\\A.lua\nCore\\B.lua\n").encode("ascii")
     )
     assert "listed but missing: Core/B.lua" in check(tmp_path)
@@ -71,7 +71,7 @@ def test_required_directives(tmp_path):
 
 def test_non_ascii(tmp_path):
     make_repo(tmp_path)
-    (tmp_path / "forevernomics.toc").write_bytes(
+    (tmp_path / "Forevernomics.toc").write_bytes(
         (GOOD + "# caf\u00e9\nCore\\A.lua\n").encode("utf-8")
     )
     assert "non-ASCII toc" in check(tmp_path)

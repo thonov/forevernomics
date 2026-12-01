@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: forevernomics
+## Title: Forevernomics
 ## Notes: Auction House prices for Merchant's Favor crates and Craftsman's Writs
 ## Author: thonov
 ## Version: 0.1.0

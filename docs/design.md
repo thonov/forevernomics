@@ -1,10 +1,10 @@
-# forevernomics — Design
+# Forevernomics — Design
 
 Status: approved in brainstorming, 2026-11-30; revised after an independent review the same day. Licence: MIT.
 
-forevernomics is an addon for **World of Warcraft: Forever** that helps players navigate the economy for old and new items. Version 1 focuses on the Merchant's Favor trade system: it scans the Auction House for **Waylaid Crates**, **Craftsman's Writs** and everything needed to complete them, prices each item as the cheaper of buying or crafting it, and ranks crates by **gold per Merchant's Favor** and writs by **gold per reputation point**, for both buyers and sellers.
+Forevernomics is an addon for **World of Warcraft: Forever** that helps players navigate the economy for old and new items. Version 1 focuses on the Merchant's Favor trade system: it scans the Auction House for **Waylaid Crates**, **Craftsman's Writs** and everything needed to complete them, prices each item as the cheaper of buying or crafting it, and ranks crates by **gold per Merchant's Favor** and writs by **gold per reputation point**, for both buyers and sellers.
 
-More than 30 crate/writ tools appeared within weeks of Forever's launch. forevernomics is set apart by:
+More than 30 crate/writ tools appeared within weeks of Forever's launch. Forevernomics is set apart by:
 
 1. **A general market core**: crates and writs are the first module on top of an item-agnostic price store that any item can be pinned to.
 2. **A real seller view**: what to list, and when to sell rather than complete.
@@ -82,7 +82,7 @@ A provider answers "price for item X at house H" with a source, an age, and (if 
 ### Repo layout
 
 ```
-forevernomics.toc          Interface 16001, SavedVariables: ForevernomicsDB,
+Forevernomics.toc          Interface 16001, SavedVariables: ForevernomicsDB,
                            SavedVariablesPerCharacter: ForevernomicsChar
 Core/        init, DB load checks, events, slash commands, API.lua (wrapper over game APIs)
 Data/        GENERATED: Meta (version stamp), Crates, Writs, Rewards, Recipes, Tracked, Vendor, AHZones, Fees
@@ -232,10 +232,10 @@ sellNet(item)  = (min − undercut) × (1 − cutRate)      -- cutRate per house
 
 ## 5. UI
 
-### AH tab ("forevernomics")
+### AH tab ("Forevernomics")
 
 ```
-┌ forevernomics ───────── Alliance · PvP ──── last scan 12m ─ [Scan] ┐
+┌ Forevernomics ───────── Alliance · PvP ──── last scan 12m ─ [Scan] ┐
 │ [Buy] [Sell] [Shopping list]                         filter: ____  │
 │ Crates (gold per Favor)            │ Writs (gold per rep)          │
 │  Apprentice Fabrics  2× Cured…  31c │  Dusky Bracers (Exp)    6c ? │

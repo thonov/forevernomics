@@ -4,39 +4,39 @@ describe("Slash", function()
   local ns, fake, Slash
   before_each(function()
     ns, fake = addon.boot()
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     Slash = ns.Slash
   end)
   local function printed() return fake.ctl.printed end
 
   it("empty /fn prints the window notice then help", function()
     Slash.Handle("")
-    assert.equals("forevernomics: the window is not available in this version.", printed()[1])
-    assert.equals("forevernomics 0.1.0 commands:", printed()[2])
+    assert.equals("Forevernomics: the window is not available in this version.", printed()[1])
+    assert.equals("Forevernomics 0.1.0 commands:", printed()[2])
   end)
 
   it("help is case-insensitive and ignores spaces", function()
     Slash.Handle("  HELP ")
-    assert.equals("forevernomics 0.1.0 commands:", printed()[1])
+    assert.equals("Forevernomics 0.1.0 commands:", printed()[1])
     assert.equals("  /fn help - this list", printed()[2])
   end)
 
   it("version", function()
     Slash.Handle("version")
-    assert.equals("forevernomics 0.1.0 | saved data schema 1 | data tables none | client 1.60.1.71139 (interface 16001)",
+    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables none | client 1.60.1.71139 (interface 16001)",
       printed()[1])
   end)
 
   it("version survives missing build info", function()
     fake.GetBuildInfo = function() return nil end
     Slash.Handle("version")
-    assert.equals("forevernomics 0.1.0 | saved data schema 1 | data tables none | client ? (interface ?)",
+    assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables none | client ? (interface ?)",
       printed()[1])
   end)
 
   it("unknown command", function()
     Slash.Handle("bogus")
-    assert.equals('forevernomics: unknown command "bogus".', printed()[1])
+    assert.equals('Forevernomics: unknown command "bogus".', printed()[1])
   end)
 
   it("passes the rest of the line untouched", function()

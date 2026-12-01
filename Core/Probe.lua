@@ -6,7 +6,7 @@ local Probe = ns.Probe or {}
 ns.Probe = Probe
 
 local MAX_RUNS = 20
-local USAGE = "forevernomics: usage: /fn probe [ah | quest <questID> ... | item <itemID>]"
+local USAGE = "Forevernomics: usage: /fn probe [ah | quest <questID> ... | item <itemID>]"
 
 -- Formatting -----------------------------------------------------------------------------------------
 

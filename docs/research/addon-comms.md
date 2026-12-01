@@ -1,6 +1,6 @@
-> Research snapshot from 2026-11-30, produced while designing forevernomics. Where it differs from [`../design.md`](../design.md), the design wins (for example, the design uses targeted searches only and no full `ReplicateItems` scan).
+> Research snapshot from 2026-11-30, produced while designing Forevernomics. Where it differs from [`../design.md`](../design.md), the design wins (for example, the design uses targeted searches only and no full `ReplicateItems` scan).
 
-# Skeptical review: can forevernomics share prices over addon messages on WoW: Forever?
+# Skeptical review: can Forevernomics share prices over addon messages on WoW: Forever?
 
 **Sources checked.**
 - **Blizzard's code:** the `forever` branch of Gethe/wow-ui-source, read from a local clone. Its HEAD is `d9c22e32` ("1.60.1 (71139)", 2026-11-25), and `git ls-remote` confirmed that is still the tip today.

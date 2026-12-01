@@ -12,7 +12,7 @@ end
 local function defaults()
   return {
     now = 1795996800, time = 0, saved = {},
-    addonFields = { forevernomics = { Version = "0.1.0" } }, addonsLoaded = {}, addonList = {},
+    addonFields = { Forevernomics = { Version = "0.1.0" } }, addonsLoaded = {}, addonList = {},
     tocInterface = 16001, validEvents = { AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = true },
     build = { version = "1.60.1", build = "71139", date = "Nov 25 2026", interface = 16001 },
     project = { id = 18, camelot = 18 }, secretValues = true,

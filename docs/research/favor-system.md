@@ -1,8 +1,8 @@
-> Research snapshot from 2026-11-30, produced while designing forevernomics. Where it differs from [`../design.md`](../design.md), the design wins (for example, the design uses targeted searches only and no full `ReplicateItems` scan).
+> Research snapshot from 2026-11-30, produced while designing Forevernomics. Where it differs from [`../design.md`](../design.md), the design wins (for example, the design uses targeted searches only and no full `ReplicateItems` scan).
 
-# forevernomics design brief (synthesis as of 2026-11-30)
+# Forevernomics design brief (synthesis as of 2026-11-30)
 
-**Scope note.** The user wants forevernomics to help players navigate the economy for both old and new items in WoW: Forever. Crates, writs and Merchant's Favor are therefore one module of a general economy addon, not the whole product.
+**Scope note.** The user wants Forevernomics to help players navigate the economy for both old and new items in WoW: Forever. Crates, writs and Merchant's Favor are therefore one module of a general economy addon, not the whole product.
 
 **Confidence labels used below:**
 - **[C] CONFIRMED:** a primary source (Blizzard UI source, the Blizzard Game Data API) or several independent datamine-based catalogs agree.
@@ -263,7 +263,7 @@
   - The region sale data is a useful source for **sales velocity** on the seller side.
   - https://github.com/ErorNya/ForeverFlip , https://github.com/ckpei7ka/WritCrateProfit
 - **Others:** GoldScout (`GoldScoutPricesData`) and MarketScribe. [U]
-- **Static data reuse:** prefer MIT sources (Warlune catalog, Waylay) or regenerate from the datamine and wago.tools. GPL code would force forevernomics to be GPL. FWC has no licence, so use it only as a cross-check.
+- **Static data reuse:** prefer MIT sources (Warlune catalog, Waylay) or regenerate from the datamine and wago.tools. GPL code would force Forevernomics to be GPL. FWC has no licence, so use it only as a cross-check.
 
 ---
 
@@ -290,7 +290,7 @@
 
 ## 7. Design implications (concrete recommendations)
 
-1. **Packaging.** Ship a plain `forevernomics.toc` with `## Interface: 16001`. Guard Forever-only code with `WOW_PROJECT_ID == 18`. Use Lua 5.1 with no network calls.
+1. **Packaging.** Ship a plain `Forevernomics.toc` with `## Interface: 16001`. Guard Forever-only code with `WOW_PROJECT_ID == 18`. Use Lua 5.1 with no network calls.
 2. **Scope: a general economy core plus a Favor module.** Since the user asked for economy navigation for old and new items, build:
    - a **market core** that stores price snapshots, history and a liquidity estimate for every item seen;
    - on top of it, a **Merchant's Favor module** for crates, writs, receipts and quills.
@@ -335,5 +335,5 @@
 11. **Actions.** Buying and posting run only from explicit clicks, because a hardware event is required. Optionally export Auctionator shopping lists through API v1.
 12. **Tooltips.** Use `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ...)` to show gold per Favor or per rep and the cheapest fill. Guard against secret values in combat. Do not use `TooltipUtil.SurfaceArgs`.
 13. **Resilience to change.** Blizzard is reviewing the factions, so keep every Favor, rep and silver value data-driven and overridable. Show each value's confidence (datamined, learned, estimated) next to rankings.
-14. **Licensing.** Use MIT data and ideas with attribution. Avoid copying GPL code unless forevernomics adopts GPL. Never copy Auctionator, MerchantMaster or AuctionMasterExtensions code.
+14. **Licensing.** Use MIT data and ideas with attribution. Avoid copying GPL code unless Forevernomics adopts GPL. Never copy Auctionator, MerchantMaster or AuctionMasterExtensions code.
 15. **Optional later.** A companion web tool or app fed by the Blizzard Game Data API (`dynamic-forever-{region}`) for hourly history. It can only reach the addon through SavedVariables import.

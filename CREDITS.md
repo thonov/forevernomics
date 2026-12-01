@@ -1,6 +1,6 @@
 # Credits
 
-World of Warcraft and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. forevernomics is not affiliated with or endorsed by Blizzard.
+World of Warcraft and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. Forevernomics is not affiliated with or endorsed by Blizzard.
 
 ## Data sources
 

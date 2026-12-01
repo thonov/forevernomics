@@ -1,4 +1,4 @@
-"""Consistency checks for forevernomics.toc. Reads files only; standard library only."""
+"""Consistency checks for Forevernomics.toc. Reads files only; standard library only."""
 import re
 import sys
 from pathlib import Path
@@ -32,7 +32,7 @@ def parse_toc(text):
 def check(root):
     root = Path(root)
     errors = []
-    raw = (root / "forevernomics.toc").read_bytes()
+    raw = (root / "Forevernomics.toc").read_bytes()
     if any(b > 0x7F for b in raw):
         errors.append("non-ASCII toc")
     directives, files = parse_toc(raw.decode("ascii", errors="replace"))

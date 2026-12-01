@@ -129,31 +129,31 @@ function DB.Load()
     local items, date = marker.items, API.FormatDate(marker.savedAt) or tostring(marker.savedAt)
     if dbWas ~= "table" then
       -- The account file did not load this session (nil or not a table). The safety copy comes first: the
-      -- exit is itself a save and may rotate forevernomics.lua over the older .bak.
-      API.Print(("forevernomics: saved price data did not load. This character last saw %d items, saved %s. ")
+      -- exit is itself a save and may rotate Forevernomics.lua over the older .bak.
+      API.Print(("Forevernomics: saved price data did not load. This character last saw %d items, saved %s. ")
         :format(items, date)
-        .. [[Now, before any /reload, logout or exit, alt-tab out and copy forevernomics.lua and ]]
-        .. [[forevernomics.lua.bak from WTF\Account\<account>\SavedVariables to a safe folder. Then exit the game ]]
-        .. [[(no /reload, no character switch). Before logging in again, copy the saved forevernomics.lua back ]]
-        .. [[over forevernomics.lua, or the saved forevernomics.lua.bak if that file is missing or empty.]])
+        .. [[Now, before any /reload, logout or exit, alt-tab out and copy Forevernomics.lua and ]]
+        .. [[Forevernomics.lua.bak from WTF\Account\<account>\SavedVariables to a safe folder. Then exit the game ]]
+        .. [[(no /reload, no character switch). Before logging in again, copy the saved Forevernomics.lua back ]]
+        .. [[over Forevernomics.lua, or the saved Forevernomics.lua.bak if that file is missing or empty.]])
     else
       -- The account file loaded as a table but was already emptied (an earlier save wrote the empty DB): the
       -- good data may be only in .bak, and the next save rotates the empty file over it.
-      API.Print(("forevernomics: saved price data is empty, but this character last saw %d items, saved %s. ")
+      API.Print(("Forevernomics: saved price data is empty, but this character last saw %d items, saved %s. ")
         :format(items, date)
-        .. [[The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
-        .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe ]]
+        .. [[The good data may now be only in WTF\Account\<account>\SavedVariables\Forevernomics.lua.bak, ]]
+        .. [[and the next /reload, logout or exit overwrites that file. Copy Forevernomics.lua.bak to a safe ]]
         .. [[folder now, before any /reload, logout or exit. Then exit the game and copy it from the safe ]]
-        .. [[folder over forevernomics.lua before logging in again.]])
+        .. [[folder over Forevernomics.lua before logging in again.]])
     end
   end
   if newerSchema then
-    API.Print(("forevernomics: saved data comes from a newer version (schema %d; this version reads schema %d). ")
+    API.Print(("Forevernomics: saved data comes from a newer version (schema %d; this version reads schema %d). ")
       :format(db.schema, ns.SCHEMA_VERSION)
       .. "It is kept unchanged, but some values may not show correctly.")
   end
   if #status.repaired > 0 then
-    API.Print(("forevernomics: some saved data had an unexpected format and was set aside (%s). "):format(
+    API.Print(("Forevernomics: some saved data had an unexpected format and was set aside (%s). "):format(
       table.concat(status.repaired, ", ")) .. "Prices may need a new scan.")
   end
   DB.Touch()

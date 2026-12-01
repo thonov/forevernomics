@@ -22,8 +22,8 @@ describe("Events", function()
   it("passes the event name and payload", function()
     local got
     Events.On("ADDON_LOADED", function(...) got = { n = select("#", ...), ... } end)
-    fake.ctl.fire("ADDON_LOADED", "forevernomics", false)
-    assert.same({ n = 3, "ADDON_LOADED", "forevernomics", false }, got)
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics", false)
+    assert.same({ n = 3, "ADDON_LOADED", "Forevernomics", false }, got)
   end)
 
   it("same handler twice is called once", function()

@@ -9,29 +9,29 @@ end
 
 -- The account file did not load this session (dbWas ~= "table").
 local function lostCopy(items, date)
-  return "forevernomics: saved price data did not load. This character last saw " .. items .. " items, saved "
-    .. date .. [[. Now, before any /reload, logout or exit, alt-tab out and copy forevernomics.lua and ]]
-    .. [[forevernomics.lua.bak from WTF\Account\<account>\SavedVariables to a safe folder. Then exit the game ]]
-    .. [[(no /reload, no character switch). Before logging in again, copy the saved forevernomics.lua back over ]]
-    .. [[forevernomics.lua, or the saved forevernomics.lua.bak if that file is missing or empty.]]
+  return "Forevernomics: saved price data did not load. This character last saw " .. items .. " items, saved "
+    .. date .. [[. Now, before any /reload, logout or exit, alt-tab out and copy Forevernomics.lua and ]]
+    .. [[Forevernomics.lua.bak from WTF\Account\<account>\SavedVariables to a safe folder. Then exit the game ]]
+    .. [[(no /reload, no character switch). Before logging in again, copy the saved Forevernomics.lua back over ]]
+    .. [[Forevernomics.lua, or the saved Forevernomics.lua.bak if that file is missing or empty.]]
 end
 
 -- The account file loaded as a table, but empty while the marker says it held items.
 local function emptiedCopy(items, date)
-  return "forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
-    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
-    .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe folder ]]
+  return "Forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
+    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\Forevernomics.lua.bak, ]]
+    .. [[and the next /reload, logout or exit overwrites that file. Copy Forevernomics.lua.bak to a safe folder ]]
     .. [[now, before any /reload, logout or exit. Then exit the game and copy it from the safe folder over ]]
-    .. [[forevernomics.lua before logging in again.]]
+    .. [[Forevernomics.lua before logging in again.]]
 end
 
 local function newerCopy(a, b)
-  return "forevernomics: saved data comes from a newer version (schema " .. a .. "; this version reads schema "
+  return "Forevernomics: saved data comes from a newer version (schema " .. a .. "; this version reads schema "
     .. b .. "). It is kept unchanged, but some values may not show correctly."
 end
 
 local function repairedCopy(list)
-  return "forevernomics: some saved data had an unexpected format and was set aside (" .. list
+  return "Forevernomics: some saved data had an unexpected format and was set aside (" .. list
     .. "). Prices may need a new scan."
 end
 
@@ -88,7 +88,7 @@ describe("DB", function()
         st = load({ char = { dbMarker = { savedAt = 1e300, items = 5 } } })
       end)
       assert.equals("LOST", st.verdict)
-      assert.equals("forevernomics: saved price data did not load", fake.ctl.printed[1]:sub(1, 44))
+      assert.equals("Forevernomics: saved price data did not load", fake.ctl.printed[1]:sub(1, 44))
     end)
 
     it("when the account DB is an empty table", function()

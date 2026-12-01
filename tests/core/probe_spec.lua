@@ -1,6 +1,6 @@
 local addon = require("helpers.addon")
 
-local USAGE = "forevernomics: usage: /fn probe [ah | quest <questID> ... | item <itemID>]"
+local USAGE = "Forevernomics: usage: /fn probe [ah | quest <questID> ... | item <itemID>]"
 
 describe("Probe", function()
   local ns, fake, Probe, state
@@ -8,7 +8,7 @@ describe("Probe", function()
   local function boot(s)
     state = s or {}
     ns, fake = addon.boot(state)
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     local p = fake.ctl.printed
     for i = #p, 1, -1 do p[i] = nil end
     Probe = ns.Probe

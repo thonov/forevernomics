@@ -1,7 +1,7 @@
 -- Loads the addon's toc files into a sandbox, the way the game does.
 local Sandbox = require("helpers.sandbox")
 
-local addon = { NAME = "forevernomics" }
+local addon = { NAME = "Forevernomics" }
 
 local function readFile(path)
   local f = assert(io.open(path, "rb"))

@@ -2,11 +2,11 @@ local addon = require("helpers.addon")
 
 -- At the next login the account file loads as the empty table the last save wrote (DB "emptied" text).
 local function emptiedCopy(items, date)
-  return "forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
-    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\forevernomics.lua.bak, ]]
-    .. [[and the next /reload, logout or exit overwrites that file. Copy forevernomics.lua.bak to a safe folder ]]
+  return "Forevernomics: saved price data is empty, but this character last saw " .. items .. " items, saved "
+    .. date .. [[. The good data may now be only in WTF\Account\<account>\SavedVariables\Forevernomics.lua.bak, ]]
+    .. [[and the next /reload, logout or exit overwrites that file. Copy Forevernomics.lua.bak to a safe folder ]]
     .. [[now, before any /reload, logout or exit. Then exit the game and copy it from the safe folder over ]]
-    .. [[forevernomics.lua before logging in again.]]
+    .. [[Forevernomics.lua before logging in again.]]
 end
 
 local LOSS = { char = { dbMarker = { savedAt = 1795910400, items = 512 } } }
@@ -31,7 +31,7 @@ describe("Init", function()
 
   it("own ADDON_LOADED loads the DB, stamps the version and registers /fn", function()
     local ns, fake = addon.boot()
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     assert.equals("0.1.0", ns.VERSION)
     assert.same({ "/fn", "/forevernomics" }, fake.ctl.slash.FOREVERNOMICS.commands)
     assert.is_nil(fake.ctl.registered.ADDON_LOADED)
@@ -40,7 +40,7 @@ describe("Init", function()
   it("reads ns.API when an event fires, not when Init loaded", function()
     local ns, fake = addon.boot()
     ns.API = setmetatable({ GetAddOnField = function() return "9.9.9" end }, { __index = fake })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     assert.equals("9.9.9", ns.VERSION)
     ns.API = setmetatable({ GetPlayerGUID = function() return "Player-0000-00000002" end }, { __index = fake })
     fake.ctl.fire("PLAYER_LOGIN")
@@ -48,21 +48,21 @@ describe("Init", function()
   end)
 
   it("version falls back to dev", function()
-    local ns, fake = addon.boot({ addonFields = { forevernomics = {} } })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    local ns, fake = addon.boot({ addonFields = { Forevernomics = {} } })
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     assert.equals("dev", ns.VERSION)
   end)
 
   it("cold-start loss warns at login", function()
     local _, fake = addon.boot({ saved = LOSS })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     fake.ctl.fire("PLAYER_LOGIN")
-    assert.equals(1, fake.ctl.printed[1]:find("forevernomics: saved price data did not load.", 1, true))
+    assert.equals(1, fake.ctl.printed[1]:find("Forevernomics: saved price data did not load.", 1, true))
   end)
 
   it("logout after a loss keeps the marker", function()
     local _, fake = addon.boot({ saved = LOSS })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     fake.ctl.advance(60)
     fake.ctl.fire("PLAYER_LOGOUT")
     assert.equals(512, fake.ctl.state.saved.char.dbMarker.items)
@@ -70,11 +70,11 @@ describe("Init", function()
 
   it("the warning repeats at the next login", function()
     local _, fake = addon.boot({ saved = { char = { dbMarker = { savedAt = 1795910400, items = 512 } } } })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     fake.ctl.advance(60)
     fake.ctl.fire("PLAYER_LOGOUT")
     local _, fake2 = addon.boot({ saved = fake.ctl.state.saved })
-    fake2.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake2.ctl.fire("ADDON_LOADED", "Forevernomics")
     assert.equals(emptiedCopy(512, "2026-11-29 00:00"), fake2.ctl.printed[1])
   end)
 
@@ -82,7 +82,7 @@ describe("Init", function()
     local prices = { [1] = { PvP = { Alliance = { [1] = {}, [2] = {}, [3] = {} } } } }
     local _, fake = addon.boot({ saved = { db = { prices = prices },
       char = { dbMarker = { savedAt = 1795910400, items = 3 } } } })
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     fake.ctl.advance(60)
     fake.ctl.fire("PLAYER_LOGOUT")
     assert.equals(1795996860, fake.ctl.state.saved.char.dbMarker.savedAt)
@@ -90,7 +90,7 @@ describe("Init", function()
 
   it("PLAYER_LOGIN records the character", function()
     local _, fake = addon.boot()
-    fake.ctl.fire("ADDON_LOADED", "forevernomics")
+    fake.ctl.fire("ADDON_LOADED", "Forevernomics")
     fake.ctl.fire("PLAYER_LOGIN")
     assert.is_not_nil(fake.ctl.state.saved.db.chars["Player-0000-00000001"])
   end)

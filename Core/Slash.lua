@@ -14,7 +14,7 @@ end
 
 local function printHelp()
   local API = ns.API
-  API.Print(("forevernomics %s commands:"):format(tostring(ns.VERSION or "?")))
+  API.Print(("Forevernomics %s commands:"):format(tostring(ns.VERSION or "?")))
   for _, line in ipairs(helpLines) do API.Print(line) end
 end
 
@@ -29,7 +29,7 @@ local function printVersion()
   local client
   if b.version ~= nil and b.build ~= nil then client = b.version .. "." .. b.build end
   local schema = ns.DB.db and ns.DB.db.schema
-  API.Print(("forevernomics %s | saved data schema %s | data tables %s | client %s (interface %s)"):format(
+  API.Print(("Forevernomics %s | saved data schema %s | data tables %s | client %s (interface %s)"):format(
     q(ns.VERSION), q(schema), (ns.Data and ns.Data.clientBuild) and tostring(ns.Data.clientBuild) or "none",
     q(client), q(b.interface)))
 end
@@ -37,7 +37,7 @@ end
 function Slash.Handle(msg)
   local name, rest = ns.Util.SplitFirst(msg or "")
   if name == "" then
-    ns.API.Print("forevernomics: the window is not available in this version.")
+    ns.API.Print("Forevernomics: the window is not available in this version.")
     printHelp()
     return
   end
@@ -45,7 +45,7 @@ function Slash.Handle(msg)
   if fn then
     fn(rest)
   else
-    ns.API.Print(('forevernomics: unknown command "%s".'):format(name))
+    ns.API.Print(('Forevernomics: unknown command "%s".'):format(name))
     printHelp()
   end
 end

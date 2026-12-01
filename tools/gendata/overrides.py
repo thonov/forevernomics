@@ -41,7 +41,7 @@ def parse_overrides(text: str, filename: str = "Data/Overrides.lua") -> dict[str
         def fail(msg: str, path=path) -> GenError:
             return GenError("%s: %s: %s" % (filename, path, msg))
 
-        if not isinstance(path, str) or not _PATH.match(path):
+        if not isinstance(path, str) or not _PATH.fullmatch(path):
             raise fail(
                 "path must look like Table.key or Table.key.field "
                 "(Table one of Crates, Writs, Rewards, Recipes, Vendor)"

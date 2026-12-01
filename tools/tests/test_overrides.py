@@ -36,6 +36,11 @@ def test_record_presence_override():
     "entry,msg",
     [
         (
+            '["Crates.1\\n"] = { value = 1, confidence = "C", reason = "r", seen = {} },',
+            "Crates.1\n: path must look like Table.key or Table.key.field "
+            "(Table one of Crates, Writs, Rewards, Recipes, Vendor)",
+        ),
+        (
             '["Bogus.1"] = { value = 1, confidence = "C", reason = "r", seen = {} },',
             "Bogus.1: path must look like Table.key or Table.key.field "
             "(Table one of Crates, Writs, Rewards, Recipes, Vendor)",

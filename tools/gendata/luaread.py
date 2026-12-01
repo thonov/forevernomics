@@ -12,16 +12,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .luaemit import IDENT_PATTERN, LUA_KEYWORDS
 from .model import GenError
 
-_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_IDENT = re.compile(IDENT_PATTERN)
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 _DEC_ESCAPE = re.compile(r"[0-9]{1,3}")
 _LONG_OPEN = re.compile(r"\[(=*)\[")
-_KEYWORDS = frozenset(
-    "and break do else elseif end false for function if in local nil not or "
-    "repeat return then true until while goto".split()
-)
 _PUNCT = "{}[]=,;"
 _SIMPLE = {"\\": 92, '"': 34, "'": 39, "n": 10, "r": 13, "t": 9}
 
@@ -181,7 +178,7 @@ class _Reader:
                 self._expect_eq()
                 self._store(keyed, key, self.value(), p)
             elif kind == "ident" and self._named_key_follows(tok):
-                if val in _KEYWORDS:
+                if val in LUA_KEYWORDS:
                     raise self.unexpected(tok)
                 self.next()
                 self._expect_eq()

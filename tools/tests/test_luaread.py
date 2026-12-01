@@ -72,3 +72,14 @@ def test_read_data_file():
         read_data_file(text + "print(1)\n", "Fees", "f")
     with pytest.raises(GenError):
         read_data_file(text + "ns.Data.clientBuild = ns.Data.Meta.clientBuild\n", "Fees", "f")
+
+
+def test_keyword_keys_round_trip():
+    v = {"end": 1, "goto": 2, "and": 3, "plain": 4}
+    assert parse_literal(lua_inline(v)) == v
+    assert read_data_file(emit_file("Fees", v, "s"), "Fees", "f") == v
+
+
+def test_bare_keyword_key_rejected():
+    with pytest.raises(GenError, match=r"^<lua>:1: unexpected end"):
+        parse_literal("{ end = 1 }")

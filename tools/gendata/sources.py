@@ -71,7 +71,7 @@ def read_text(path) -> str:
         text = data.decode("utf-8")
     except UnicodeDecodeError as e:
         raise GenError(f"{path}: not UTF-8 (byte {e.start}); save it as UTF-8 without BOM") from e
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         raise GenError(f"{path}: starts with a UTF-8 BOM; save it as UTF-8 without BOM")
     return text.replace("\r\n", "\n")
 

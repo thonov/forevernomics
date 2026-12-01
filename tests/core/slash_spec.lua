@@ -34,6 +34,17 @@ describe("Slash", function()
       .. " | client ? (interface ?)", printed()[1])
   end)
 
+  it("version falls back to none without data tables", function()
+    ns.Data.clientBuild = nil
+    Slash.Handle("version")
+    ns.Data = nil
+    Slash.Handle("version")
+    for i = 1, 2 do
+      assert.equals("Forevernomics 0.1.0 | saved data schema 1 | data tables none"
+        .. " | client 1.60.1.71139 (interface 16001)", printed()[i])
+    end
+  end)
+
   it("unknown command", function()
     Slash.Handle("bogus")
     assert.equals('Forevernomics: unknown command "bogus".', printed()[1])

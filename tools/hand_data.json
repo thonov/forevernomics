@@ -98,7 +98,7 @@
     ]
   },
   "excludedSpells": {
-    "source": "decision D2",
+    "source": "decision D2. Spells whose names match the regex \\b(?:test|old|mass|transmute|melt key)\\b (case-insensitive) are also dropped, by EXCLUDED_NAME in tools/gendata/adapters/wago.py.",
     "data": {
       "2881": "Light Leather from scraps",
       "20648": "Medium Leather trade-up",

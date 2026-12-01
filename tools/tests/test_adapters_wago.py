@@ -21,6 +21,7 @@ def test_yield_range():
     assert wago.yield_range(200, 0) == (200, 200)
     assert wago.yield_range(3, 2 / 3) == (2, 4)
     assert wago.yield_range(5, 0.5) == (4, 6)
+    assert wago.yield_range(5, 0.2) == (5, 6)  # JS Math.round(4.5) == 5; Python's round gives 4
 
 
 def test_load_recipes_matches_fixture():

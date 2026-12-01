@@ -19,7 +19,7 @@ Background research and its sources are in [`docs/research/`](docs/research/).
 
 ## MIT permission notice
 
-The MIT-licensed data above from Warlune forever-waylaid-addon, Warlune forever-waylaid-ledger and Waylay is used under this notice:
+The MIT-licensed data and code above from Warlune forever-waylaid-addon, Warlune forever-waylaid-ledger and Waylay are used under this notice:
 
 ```
 Copyright (c) 2026 Anthony Dill

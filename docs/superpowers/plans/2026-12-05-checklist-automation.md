@@ -128,6 +128,7 @@ Not provable from UI source: that a folder starting with `!` loads first (the na
   - `answer`: `{ row = "<row id>", subject = "<subject>", choice = "<choice key>" }`
   - `read`: `{ currencies = { [id] = name }, factions = { [id] = name } }`
   - `slash`: `{ args = str, ok = bool, err = str|nil, lines = { str, ... } }`
+- **Lua lists:** every list in a record or error (and the `records` / `errors` buffers) is built only with `t[#t + 1] = v` and trimmed only with `table.remove`, never by assigning `nil` into it, so the game writes it as a plain positional list. (The Python reader also accepts a sparse list, `[n] = v` after the positional items, as a list with `None` gaps, but the helper must not rely on that.)
 - **Python side** (what `evidence.collect` returns; Tasks 3, 5, 6 and 8 read exactly this):
   - Helper record: the full envelope `{"key", "id", "session", "kind", "t", "char", "realm", "faction", "build", "data"}`, with `key = f"{char}-{realm}|{id}"`.
   - Helper error: `{"key": f"err|{id}", "id": id, "session": session, "kind": "error", "t": t, "build": build, "char": None, "realm": None, "faction": None, "data": {"msg": msg, "stack": stack, "count": count}}` plus `"fnVersion"` and `"helper"` in `data` when the error has them. A missing `stack` becomes `""`, a missing `count` becomes `1`.

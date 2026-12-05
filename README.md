@@ -47,14 +47,17 @@ One-time setup:
 
 ```powershell
 # install git and Python 3.13, then clone the repo
+cd <clone>   # every command here runs from the clone folder
 git checkout feature/m1-data
 py tools\gen_data.py fetch
 tools\devwatch.ps1 -Install -Game "<Forever client>"
 ```
 
-`-Install` asks before it creates each junction (`Interface\AddOns\Forevernomics` and `Interface\AddOns\!ForevernomicsDev`) and remembers the game folder in `tools\.local\devwatch.json`.
+If PowerShell refuses to run the script ("running scripts is disabled on this system", or the file is blocked because it came from another computer), run it as `powershell -ExecutionPolicy Bypass -File tools\devwatch.ps1 -Install -Game "<Forever client>"` (the same works for a plain run), or allow local scripts once with `Unblock-File tools\devwatch.ps1` or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-Session loop: start `tools\devwatch.ps1`, then in the game run `/fnd` and work through the checklist, and `/reload` to save. The watcher notices the new SavedVariables, runs `py tools\gen_data.py ingest`, prints the report and beeps (twice when something needs you, once low on an error). Use `-Once` to run ingest a single time.
+`-Install` asks before it creates each junction (`Interface\AddOns\Forevernomics` and `Interface\AddOns\!ForevernomicsDev`) and remembers the game folder in `tools\.local\devwatch.json`. It warns when an existing junction's folder name differs in case from the addon's (it still works).
+
+Session loop: from the clone folder, start `tools\devwatch.ps1`, then in the game run `/fnd` and work through the checklist, and `/reload` to save. The watcher notices the new SavedVariables, runs `py tools\gen_data.py ingest` and prints the report. It beeps twice on a new Lua error or when the build, verify or the checklist update failed, and once low when ingest itself failed or Python could not be started. A row turning `needs you` beeps nothing: it shows in the report only. Use `-Once` to run ingest a single time.
 
 To undo an edit ingest made, revert it and delete its entry (the data path, or `hand:<section>.<key>`) from `tools\.cache\devwatch\applied.json`; otherwise the next run keeps reporting it as done.
 

@@ -50,6 +50,13 @@ if ($Install) {
             if ($item.LinkType -eq 'Junction' -and $item.Target) { $tgt = @($item.Target)[0] }
             if ($tgt -and ($tgt.TrimEnd('\') -ieq $l.Target.TrimEnd('\'))) {
                 Write-Host "ok: $($l.Link) -> $($l.Target)"
+                # The folder's name on disk (Get-Item echoes the case it was given).
+                $leaf = Split-Path -Leaf $l.Link
+                $onDisk = Get-ChildItem -LiteralPath $AddOns -Force -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -ieq $leaf } | Select-Object -First 1
+                if ($onDisk -and $onDisk.Name -cne $leaf) {
+                    Write-Host "warning: $($onDisk.FullName) is named '$($onDisk.Name)', not '$leaf'; it works, but rename it to '$leaf' to match the addon"
+                }
             } else {
                 [Console]::Error.WriteLine("devwatch: $($l.Link) exists and is not a junction to $($l.Target); nothing changed")
                 $bad = $true

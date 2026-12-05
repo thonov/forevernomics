@@ -225,6 +225,7 @@ class Editor:
         self._hand = copy.deepcopy(ctx.hand)      # ctx.hand with every staged hand edit applied
         self._hand_edits: list[tuple] = []        # ("set", section, keys, value) | ("conf", path, c) | SourceNote
         self._overrides: list[_Override] = []
+        self._touched: dict[str, str] = {}        # ledger key -> row, for every entry this run added or refined
 
     # -- staging -------------------------------------------------------------------------------------------
 
@@ -237,6 +238,15 @@ class Editor:
         if text not in self._hand[section]["source"]:
             self._stage_hand(SourceNote(section, text))
 
+    def _refines(self, row_id: str, key: str, entry: dict, e: Any) -> bool:
+        """A saved `L` measurement of the same row and path, measured again (`L`: a new mean; `C`: now certain).
+
+        A mean moves with every new sample, so it replaces the entry instead of conflicting with it."""
+        return (isinstance(e, Measured) and e.confidence in ("L", "C") and key in self._saved
+                and key not in self._touched and entry.get("confidence") == "L" and entry.get("row") == row_id
+                and entry.get("value") != DELETE_TEXT and not key.startswith("hand:")
+                and entry.get("value") != canonical(e))
+
     def apply(self, row_id: str, edits: list) -> tuple[list[str], bool]:
         conflicts: list[str] = []
         any_correct = False
@@ -244,7 +254,8 @@ class Editor:
             key = ledger_key(e)
             c = e.confidence if isinstance(e, Measured) else "C"
             entry = self.ledger.get(key)
-            if entry is not None:
+            refine = entry is not None and self._refines(row_id, key, entry, e)
+            if entry is not None and not refine:
                 if entry["value"] == canonical(e):
                     any_correct = any_correct or bool(entry["correct"])
                 else:
@@ -273,15 +284,18 @@ class Editor:
                                      % (e.path, target[0], ".".join(target[1][:-1])))
                     continue
                 cur = _norm(_current(self.ctx, e.path, self._hand))
-                if cur == value and self.ctx.label(e.path) == e.confidence:
+                if not (cur == value and self.ctx.label(e.path) == e.confidence):
+                    self._stage_measured(row_id, key, e, value, cur, target)
+                elif not refine:
                     continue
-                self._stage_measured(row_id, key, e, value, cur, target)
-            correct = (cur is not None) if value is DELETE else cur != value
+            old = entry["old"] if refine else cur   # a refinement keeps the value the data had before ingest
+            correct = (old is not None) if value is DELETE else old != value
             self.ledger[key] = {
-                "value": canonical(e), "old": cur,
+                "value": canonical(e), "old": old,
                 "new": None if value is DELETE else copy.deepcopy(value),
                 "confidence": c, "correct": correct, "row": row_id, "build": self.build,
             }
+            self._touched[key] = row_id
             any_correct = any_correct or correct
         self.conflicts.extend(conflicts)
         return conflicts, any_correct
@@ -308,18 +322,23 @@ class Editor:
     def finish(self) -> list[str]:
         """Write the staged edits (hand data, then Overrides.lua, then the ledger); return the written labels.
 
-        If anything fails after the hand data was written, the entries of this run's Overrides.lua edits are
-        removed (`rolled_back`), the ledger is saved for the hand edits already on disk, and the error propagates.
+        If the hand data cannot be written, nothing is written and every entry this run added or refined is
+        undone (`rolled_back`). If anything fails after the hand data was written, the entries of this run's
+        Overrides.lua edits are undone (`rolled_back`), the ledger is saved for the hand edits already on disk, and
+        the error propagates.
         """
         try:
-            self._write_hand()
+            try:
+                self._write_hand()
+            except Exception:
+                for key, row in list(self._touched.items()):
+                    self._undo(key, row)
+                raise
             try:
                 self._write_overrides()
             except Exception:
                 for o in self._overrides:
-                    if self._ours(o.key) and o.key in self.ledger:
-                        del self.ledger[o.key]
-                        self.rolled_back.append((o.row, o.key))
+                    self._undo(o.key, o.row)
                 try:
                     self._save_ledger()
                 except Exception:   # the original error matters more; the hand edits stay on disk
@@ -332,8 +351,20 @@ class Editor:
         return list(self.written)
 
     def _ours(self, key: str) -> bool:
-        """The entry was made in this run (a saved entry is never rewritten or removed)."""
-        return key not in self._saved
+        """The entry was made or refined in this run (a saved entry is otherwise never rewritten or removed)."""
+        return key in self._touched
+
+    def _undo(self, key: str, row: str | None = None) -> None:
+        """Put a ledger entry of this run back as it was saved (or remove it); a rolled-back one is listed."""
+        if not self._ours(key):
+            return
+        del self._touched[key]
+        if key in self._saved:
+            self.ledger[key] = copy.deepcopy(self._saved[key])
+        else:
+            self.ledger.pop(key, None)
+        if row is not None:
+            self.rolled_back.append((row, key))
 
     def _write_hand(self) -> None:
         if not self._hand_edits:
@@ -421,8 +452,7 @@ class Editor:
     def _drop(self, o: _Override, conflict: str) -> None:
         self.conflicts.append(conflict)
         self.dropped.append((o.row, conflict))
-        if self._ours(o.key):
-            self.ledger.pop(o.key, None)
+        self._undo(o.key)
 
     def _save_ledger(self) -> None:
         if self.ledger == self._saved:

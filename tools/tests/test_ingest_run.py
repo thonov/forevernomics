@@ -278,4 +278,68 @@ def test_signoff_is_not_a_follow_up(ingest_env):
     make_wtf(ingest_env.wtf.parent, [])
     run_ingest(ingest_env, "m1")
     md = ingest_env.checklist_md.read_text(encoding="utf-8")
-    assert "- M1 follow-up: row 9a-c First crate (open)" in md and "row 10 Sign-off" not in md
+    assert "- M1 follow-up: row 9a-a Pouch IDs (open)" in md and "row 10 Sign-off" not in md
+    # a row with its own carried lines gets no generic line
+    assert "- M1 follow-up (needs a fresh character): first-crate bonus, row 9a-c" in md
+    assert "row 9a-c First crate (open)" not in md and "row 6 Faction writs" not in md
+
+
+# -- final-review fixes ------------------------------------------------------------------------------------
+
+def test_new_records_stay_new_after_a_failed_run(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [], errors=[{
+        "id": "1000-e1", "session": 1000, "t": 1000, "build": "1.60.1.fixture",
+        "msg": "Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom", "stack": "", "count": 1}])
+    good = ingest_env.hand.read_bytes()
+    ingest_env.hand.write_bytes(b"{ not json")
+    with pytest.raises(GenError):
+        run_ingest(ingest_env, "m1")
+    ingest_env.hand.write_bytes(good)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and report.startswith("ingest m1: 1 new records") and "NEW LUA ERRORS (1)" in report
+
+
+def _pouch_change(money, t):
+    return record("change", {"money": money, "favor": 0, "rep": {}, "items": {"284585": -1}, "merchant": False,
+                             "diplomat": False}, t=t)
+
+
+def test_a_moving_pouch_mean_is_refined_not_a_conflict(ingest_env):
+    writ = record("change", {"money": 0, "favor": 0, "rep": {"2587": 125}, "items": {"284585": 1, "10498": -1},
+                             "merchant": False, "diplomat": False, "quests": [94289]}, t=900)
+    recs = [writ, _pouch_change(7400, 1000), _pouch_change(7600, 1010)]
+    make_wtf(ingest_env.wtf.parent, recs)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and re.search(r"^DIFFERS +9\.11 ", report, re.M)
+    make_wtf(ingest_env.wtf.parent, recs + [_pouch_change(7700, 1020)])
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and re.search(r"^DIFFERS +9\.11 +Coin Pouch value: Expert: 7567 copper", report, re.M)
+    assert "ingest set" not in report
+    line = next(l for l in (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8").splitlines()
+                if '"Rewards.Expert.pouchCopper"' in l)
+    assert "value = 7567" in line and 'confidence = "L"' in line
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert "- [L] 1.60.1.fixture Rewards.Expert.pouchCopper: 7509 -> 7567 (row 9.11)" in md
+
+
+def test_hand_write_failure_marks_its_rows_needs_you(ingest_env, monkeypatch):
+    make_wtf(ingest_env.wtf.parent, [record("answer", {"row": "4", "subject": "248697", "choice": "both"}),
+                                     record("read", {"currencies": {"3402": "Commerce Favor"},
+                                                     "factions": {"2587": "Durotar Supply and Logistics"}}, n=2)])
+    real = run_mod.Editor._write_hand
+
+    def write_hand(self):
+        if self._hand_edits:
+            raise GenError("tools/hand_data.json: cannot write: read-only")
+        return real(self)
+
+    monkeypatch.setattr(run_mod.Editor, "_write_hand", write_hand)
+    before = files(ingest_env)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed: tools/hand_data.json: cannot write" in report
+    assert re.search(r"^NEEDS YOU +9a-d ", report, re.M) and re.search(r"^NEEDS YOU +4 ", report, re.M)
+    assert not (ingest_env.state / "applied.json").exists()
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert "(row 9a-d)" not in md and "(row 4)" not in md
+    assert {k: v for k, v in files(ingest_env).items() if k != ingest_env.checklist_md} == \
+           {k: v for k, v in before.items() if k != ingest_env.checklist_md}

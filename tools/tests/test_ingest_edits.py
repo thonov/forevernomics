@@ -345,3 +345,71 @@ def test_os_error_on_the_overrides_write_keeps_the_hand_ledger(ingest_env, monke
     assert not (ingest_env.data / "Overrides.lua.part").exists()
     assert ed.rolled_back == [("8", "Vendor.3372.price")] and set(ledger(ingest_env)) == {"Fees.Neutral.cut"}
     assert hand(ingest_env)["fees"]["data"]["Neutral"]["cut"] == 0.1
+
+
+# -- final-review fixes: L refinements, hand write failure --------------------------------------------------
+
+def test_an_L_mean_refines_its_own_entry(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "mean of 2", "L")]); ed.finish()
+    ed = editor(ingest_env)
+    assert ed.apply("9.11", [Measured(path, 7650, "mean of 3", "L")]) == ([], True)
+    assert ed.finish() == ["Data/Overrides.lua"] and ed.conflicts == []
+    e = ledger(ingest_env)[path]
+    assert (e["old"], e["new"], e["confidence"], e["correct"]) == (7509, 7650, "L", True)
+    o = load_overrides(ingest_env.data / "Overrides.lua")[path]
+    assert (o.value, o.confidence, o.reason) == (7650, "L", "mean of 3")
+    ed = editor(ingest_env)                     # the mean became certain: also a refinement
+    assert ed.apply("9.11", [Measured(path, 7509, "all 7509", "C")]) == ([], False)
+    ed.finish()
+    e = ledger(ingest_env)[path]
+    assert (e["old"], e["new"], e["confidence"], e["correct"]) == (7509, 7509, "C", False)
+    assert load_overrides(ingest_env.data / "Overrides.lua")[path].confidence == "C"
+
+
+def test_an_L_entry_of_another_row_is_still_a_conflict(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "mean", "L")]); ed.finish()
+    ed = editor(ingest_env)
+    conflicts, _ = ed.apply("9.x", [Measured(path, 7650, "mean", "L")])
+    assert len(conflicts) == 1
+
+
+def test_refinement_is_restored_when_the_overrides_write_fails(ingest_env, monkeypatch):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "mean of 2", "L")]); ed.finish()
+    saved = ledger(ingest_env)
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "Overrides.lua":
+            raise PermissionError(13, "file in use")
+        return real(src, dst)
+
+    monkeypatch.setattr(edits_mod.os, "replace", replace)
+    ed = editor(ingest_env)
+    ed.apply("9.11", [Measured(path, 7650, "mean of 3", "L")])
+    with pytest.raises(GenError):
+        ed.finish()
+    assert ed.rolled_back == [("9.11", path)] and ed.ledger == saved and ledger(ingest_env) == saved
+
+
+def test_hand_write_failure_rolls_back_every_entry_of_the_run(ingest_env, monkeypatch):
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "hand_data.json":
+            raise PermissionError(13, "read-only")
+        return real(src, dst)
+
+    monkeypatch.setattr(edits_mod.os, "replace", replace)
+    hand_before = ingest_env.hand.read_bytes()
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    ed = editor(ingest_env)
+    ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")])
+    ed.apply("8", [Measured("Vendor.3372.price", 45, "in game")])
+    with pytest.raises(GenError, match="tools/hand_data.json: cannot write"):
+        ed.finish()
+    assert ed.written == [] and ed.ledger == {} and not (ingest_env.state / "applied.json").exists()
+    assert ed.rolled_back == [("9.3", "Fees.Neutral.cut"), ("8", "Vendor.3372.price")]
+    assert ingest_env.hand.read_bytes() == hand_before and (ingest_env.data / "Overrides.lua").read_bytes() == ov

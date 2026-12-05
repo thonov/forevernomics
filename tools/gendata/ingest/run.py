@@ -130,6 +130,9 @@ def _blocks(mod, verdicts: dict[str, Verdict], ledger: dict[str, dict]) -> dict[
             carried += [f"- {t}" for t in v.carried]
     for row in mod.ROWS:
         status = _status(verdicts, row.id)
+        v = verdicts.get(row.id)
+        if v is not None and v.carried:   # the row's own carried lines already say what is left
+            continue
         if row.id != SIGNOFF_ROW and status in ("open", "unattributed", "needs you"):
             carried.append(f"- M1 follow-up: row {row.id} {row.label} ({status})")
     blocks["findings"] = _dedup(findings)
@@ -199,8 +202,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     # 1. evidence
     evidence_path = Path(paths.state) / "evidence.json"
     archive = Archive.load(evidence_path)
-    new_keys = archive.merge(collect(paths.wtf))
-    archive.save()
+    new_keys = archive.merge(collect(paths.wtf))   # saved only once the report is built (step 7)
     records = archive.records
     by_key = {r["key"]: r for r in records}
     new = sorted((by_key[k] for k in new_keys), key=record_order)
@@ -235,7 +237,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
             v = verdicts.get(rid)
             if v is not None:
                 v.status = "needs you"
-                _append(v, f"BUILD failed: {finish_error}; run ingest again after fixing the cache")
+                _append(v, f"BUILD failed: {finish_error}; run ingest again after fixing it")
     for rid, text in ed.dropped:
         v = verdicts.get(rid)
         if v is not None:
@@ -305,6 +307,8 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     if md_error is not None:
         lines.append(f"MD failed: {md_error}")
     report = "\n".join(lines)
+    # the new records count as seen only now: a run that raised before this point reports them again next time
+    archive.save()
     state = Path(paths.state)
     state.mkdir(parents=True, exist_ok=True)
     with open(state / "last-report.txt", "w", encoding="utf-8", newline="\n") as f:

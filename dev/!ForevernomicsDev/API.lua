@@ -179,7 +179,7 @@ local function itemOf(loc)
   return id, name
 end
 
-local postsHooked = false
+local hooked = {} -- C_AuctionHouse method name -> true once its post-hook is installed
 local postListeners = {}
 
 local function notifyPost(post)
@@ -189,34 +189,43 @@ local function notifyPost(post)
   end
 end
 
--- fn({ item, name, qty, unitPrice|buyout }) after each auction post. Blizzard calls both through the
--- C_AuctionHouse table, so a post-hook sees every post; the hooks are installed once.
-function API.HookAuctionPosts(fn)
-  postListeners[#postListeners + 1] = fn
-  if postsHooked then return end
-  postsHooked = true
-  safe(function()
-    hooksecurefunc(C_AuctionHouse, "PostCommodity", function(item, _, quantity, unitPrice)
-      local id, name = itemOf(item)
-      notifyPost({ item = id, name = name, qty = quantity, unitPrice = unitPrice })
-    end)
+local function hookPost(method, toPost)
+  if hooked[method] then return end
+  local ok = pcall(function()
+    hooksecurefunc(C_AuctionHouse, method, function(...) notifyPost(toPost(...)) end)
   end)
-  safe(function()
-    hooksecurefunc(C_AuctionHouse, "PostItem", function(item, _, quantity, _, buyout)
-      local id, name = itemOf(item)
-      notifyPost({ item = id, name = name, qty = quantity, buyout = buyout })
-    end)
+  if ok then hooked[method] = true end
+end
+
+-- fn({ item, name, qty, unitPrice|buyout }) after each auction post. Blizzard calls both through the
+-- C_AuctionHouse table, so a post-hook sees every post. Each hook is installed once, after it succeeds;
+-- a later call retries a hook that failed. A listener is added once.
+function API.HookAuctionPosts(fn)
+  local known = false
+  for _, listener in ipairs(postListeners) do
+    if listener == fn then known = true end
+  end
+  if not known then postListeners[#postListeners + 1] = fn end
+  hookPost("PostCommodity", function(item, _, quantity, unitPrice)
+    local id, name = itemOf(item)
+    return { item = id, name = name, qty = quantity, unitPrice = unitPrice }
+  end)
+  hookPost("PostItem", function(item, _, quantity, _, buyout)
+    local id, name = itemOf(item)
+    return { item = id, name = name, qty = quantity, buyout = buyout }
   end)
 end
 
--- Every invoice mail in the inbox; one unreadable mail is skipped, not the whole list.
+-- Every invoice mail in the inbox; one unreadable mail is skipped, not the whole list. Deviation from the
+-- plan's Verified API line: a mail is an invoice when GetInboxInvoiceInfo(i) gives an invoiceType, and
+-- GetInboxText is not called, because it can mark the mail as read.
 function API.GetInvoices()
   local out = {}
   local n = safe(function() return GetInboxNumItems() end) or 0
   for i = 1, n do
     local inv = safe(function()
-      if not select(5, GetInboxText(i)) then return nil end
       local invoiceType, itemName, buyer, bid, buyout, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
+      if invoiceType == nil then return nil end
       return {
         invoiceType = invoiceType, itemName = itemName, buyer = buyer, sender = select(3, GetInboxHeaderInfo(i)),
         bid = bid, buyout = buyout, deposit = deposit, consignment = consignment, count = count,

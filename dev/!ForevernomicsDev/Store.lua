@@ -8,6 +8,7 @@ ns.Store = Store
 Store.SCHEMA = 1
 Store.MAX_RECORDS = 2000
 Store.MAX_ERRORS = 200
+Store.INVOICE_KEEP = 31 * 24 * 3600 -- seconds a seen invoice key is kept (mail expires after 30 days)
 
 local session -- GetServerTime() at the helper's ADDON_LOADED
 local recordSeq, errorSeq = 0, 0
@@ -52,6 +53,7 @@ function Store.Attach(db)
     end
   end
   recordSeq, errorSeq = 0, 0
+  Store.PruneInvoices()
   local queued = pending
   pending = {}
   for _, e in ipairs(queued) do storeError(e) end
@@ -107,4 +109,40 @@ function Store.Since(from)
     if type(e.session) == "number" and e.session >= from then errors[#errors + 1] = e end
   end
   return records, errors
+end
+
+-- Seen invoices: db.seenInvoices[<char>-<realm>][key] = t (a map, outside the record and error contracts),
+-- so an invoice mail still in the inbox after a /reload is not recorded again.
+local function invoiceOwner()
+  local who = ns.API.GetIdentity() or {}
+  return tostring(who.char or "?") .. "-" .. tostring(who.realm or "?")
+end
+
+function Store.InvoiceSeen(key)
+  local db = Store.db
+  local seen = db and type(db.seenInvoices) == "table" and db.seenInvoices[invoiceOwner()]
+  return type(seen) == "table" and seen[key] ~= nil
+end
+
+function Store.MarkInvoice(key)
+  local db = Store.db
+  if not db then return end
+  if type(db.seenInvoices) ~= "table" then db.seenInvoices = {} end
+  local owner = invoiceOwner()
+  if type(db.seenInvoices[owner]) ~= "table" then db.seenInvoices[owner] = {} end
+  db.seenInvoices[owner][key] = ns.API.Now() or 0
+end
+
+-- Drops seen invoice keys older than INVOICE_KEEP (and owners left with none); runs at Attach.
+function Store.PruneInvoices()
+  local db, now = Store.db, ns.API.Now()
+  if not db or type(db.seenInvoices) ~= "table" or not now then return end
+  for owner, keys in pairs(db.seenInvoices) do
+    if type(keys) == "table" then
+      for key, t in pairs(keys) do
+        if type(t) ~= "number" or now - t > Store.INVOICE_KEEP then keys[key] = nil end
+      end
+    end
+    if type(keys) ~= "table" or next(keys) == nil then db.seenInvoices[owner] = nil end
+  end
 end

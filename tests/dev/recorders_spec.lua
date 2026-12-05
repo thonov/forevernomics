@@ -131,7 +131,45 @@ describe("change recorder", function()
     fake.ctl.fire("PLAYER_MONEY"); fake.ctl.fire("QUEST_TURNED_IN", 1)
     fake.ctl.advance(5)
     assert.equal(0, #ns.Store.db.errors)
-    assert.same({ quests = { 1 }, merchant = false, diplomat = false }, changes(ns)[1].data)
+    assert.same({ quests = { 1 }, merchant = false, diplomat = false, standing = { [2587] = 5 } }, changes(ns)[1].data)
+  end)
+
+  it("carries the last known value over a nil read", function()
+    local ns, fake = booted()
+    local s = fake.ctl.state
+    s.currencies[3402].quantity = 25; fake.ctl.fire("CURRENCY_DISPLAY_UPDATE")
+    local real = fake.GetMoney
+    fake.GetMoney = function() fake.GetMoney = real; return nil end
+    fake.ctl.fire("BAG_UPDATE_DELAYED")
+    s.money = 1750; fake.ctl.fire("PLAYER_MONEY")
+    fake.ctl.advance(5)
+    local recs = changes(ns)
+    assert.equal(1, #recs)
+    assert.equal(750, recs[1].data.money)
+    assert.equal(15, recs[1].data.favor)
+  end)
+
+  it("writes nothing when a value goes back to its start inside the window", function()
+    local ns, fake = booted()
+    local s = fake.ctl.state
+    s.money = 1100; fake.ctl.fire("PLAYER_MONEY")
+    s.money = 1000; fake.ctl.fire("PLAYER_MONEY")
+    fake.ctl.advance(5)
+    assert.equal(0, #changes(ns))
+    s.money = 1200; fake.ctl.fire("PLAYER_MONEY")
+    fake.ctl.advance(5)
+    assert.equal(200, changes(ns)[1].data.money)
+  end)
+
+  it("keeps the window open on any event while values differ from its start", function()
+    local ns, fake = booted()
+    fake.ctl.state.money = 1100; fake.ctl.fire("PLAYER_MONEY")
+    fake.ctl.advance(1)
+    fake.ctl.fire("BAG_UPDATE_DELAYED")
+    fake.ctl.advance(1.5)
+    assert.equal(0, #changes(ns))
+    fake.ctl.advance(0.5)
+    assert.equal(1, #changes(ns))
   end)
 
   it("watches nothing without a checklist", function()
@@ -233,6 +271,37 @@ describe("invoice recorder", function()
     assert.same(other, recs[2].data)
   end)
 
+  it("records nothing new for the same inbox after a reload", function()
+    local _, fake = boot({ invoices = { SALE } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    local ns2, fake2 = dev.boot(state({ db = fake.ctl.state.db, invoices = { SALE }, now = fake.ctl.state.now + 60 }))
+    fake2.ctl.fire("ADDON_LOADED", "!ForevernomicsDev"); fake2.ctl.fire("PLAYER_LOGIN"); fake2.ctl.advance(3)
+    fake2.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(1, #kind(ns2, "invoice"))
+    local records = ns2.Store.Since(ns2.Store.Session())
+    for _, r in ipairs(records) do assert.not_equal("invoice", r.kind) end
+  end)
+
+  it("records two identical invoices in one inbox scan twice", function()
+    local ns, fake = boot({ invoices = { SALE, SALE } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE"); fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(2, #kind(ns, "invoice"))
+    fake.ctl.state.invoices = { SALE }
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(2, #kind(ns, "invoice"))
+  end)
+
+  it("prunes seen invoice keys older than 31 days at load", function()
+    local now = 1795996800
+    local db = { schema = 1, records = {}, errors = {}, seenInvoices = {
+      ["Thon-Realm"] = { ["old#1"] = now - 32 * 86400, ["new#1"] = now - 86400 },
+      ["Gone-Realm"] = { ["old#1"] = now - 40 * 86400 },
+    } }
+    local ns, fake = dev.boot(state({ db = db, now = now }))
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    assert.same({ ["Thon-Realm"] = { ["new#1"] = now - 86400 } }, ns.Store.db.seenInvoices)
+  end)
+
   it("survives no invoice list", function()
     local ns, fake = boot()
     fake.GetInvoices = function() return nil end
@@ -262,6 +331,21 @@ describe("profession recorder", function()
     fake.ctl.state.openRecipes = more
     fake.ctl.fire("TRADE_SKILL_LIST_UPDATE"); fake.ctl.advance(1)
     assert.equal(2, #kind(ns, "recipes"))
+    -- The same set in another order is not new.
+    fake.ctl.state.openRecipes = { profession = "Mining", recipes = { more.recipes[2], more.recipes[1] } }
+    fake.ctl.fire("TRADE_SKILL_LIST_UPDATE"); fake.ctl.advance(1)
+    assert.equal(2, #kind(ns, "recipes"))
+  end)
+
+  it("reads the window once per burst of updates", function()
+    local _, fake = boot({ openRecipes = BS })
+    local reads, real = 0, fake.GetOpenRecipes
+    fake.GetOpenRecipes = function() reads = reads + 1; return real() end
+    fake.ctl.fire("TRADE_SKILL_LIST_UPDATE"); fake.ctl.advance(0.3)
+    fake.ctl.fire("TRADE_SKILL_LIST_UPDATE"); fake.ctl.advance(0.3)
+    assert.equal(0, reads)
+    fake.ctl.advance(0.2)
+    assert.equal(1, reads)
   end)
 
   it("records nothing while no recipe list is readable", function()

@@ -23,7 +23,7 @@ local function defaults()
     items = {}, -- [itemID] = bag count
     spells = {}, -- [spellID] = true when known
     location = {}, -- { map, mapName, zone, realZone, subZone }
-    invoices = {}, -- GetInvoices() entries
+    invoices = {}, -- GetInvoices() entries (invoice mails only, as GetInboxInvoiceInfo reads them)
     merchantItems = {}, -- GetMerchantItems() entries
     openRecipes = nil, -- GetOpenRecipes() result
   }
@@ -119,7 +119,13 @@ function FakeDevAPI.new(state)
   function fake.IsSpellKnown(id) return s.spells[id] == true end
   function fake.GetAHLocation() return deepCopy(s.location) end
   local postHooks = {}
-  function fake.HookAuctionPosts(fn) postHooks[#postHooks + 1] = fn end
+  -- Like API.lua: a listener is added once, however often it is passed.
+  function fake.HookAuctionPosts(fn)
+    for _, known in ipairs(postHooks) do
+      if known == fn then return end
+    end
+    postHooks[#postHooks + 1] = fn
+  end
   -- An auction post as the game's post-hook sees it: { item, name, qty, unitPrice|buyout }.
   function ctl.post(p)
     for _, fn in ipairs(postHooks) do fn(deepCopy(p)) end

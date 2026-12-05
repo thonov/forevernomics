@@ -13,7 +13,7 @@ Recorders.READ_DELAY = 0.5 -- seconds before reading a merchant or profession wi
 local started = false
 local merchantOpen, merchantGen = false, 0
 local currentAH -- the ah record's data while the AH is open
-local seenInvoices, seenRecipeSets = {}, {}
+local seenRecipeSets, tradeGen = {}, 0
 local baseline, window, windowGen = nil, nil, 0
 
 -- The watch list of Checklist.lua; each part is a list of IDs (read with ipairs).
@@ -34,21 +34,34 @@ end
 
 -- Change windows ---------------------------------------------------------------------------------------
 
-local function snapshot()
+-- A read that returns nil keeps prev's value for that ID (the window's last snapshot or the baseline), so
+-- an unknown value never enters a comparison or a delta.
+local function snapshot(prev)
   local API, w = ns.API, watch()
-  local snap = { money = num(API.GetMoney()), currencies = {}, rep = {}, reaction = {}, items = {} }
+  prev = prev or { currencies = {}, rep = {}, reaction = {}, items = {} }
+  local snap = { currencies = {}, rep = {}, reaction = {}, items = {} }
+  local money = num(API.GetMoney())
+  if money == nil then money = prev.money end
+  snap.money = money
   for _, id in ipairs(ids(w.currencies)) do
     local c = API.GetCurrency(id)
-    snap.currencies[id] = type(c) == "table" and num(c.quantity) or nil
+    local q = type(c) == "table" and num(c.quantity) or nil
+    if q == nil then q = prev.currencies[id] end
+    snap.currencies[id] = q
   end
   for _, id in ipairs(ids(w.factions)) do
     local f = API.GetFaction(id)
-    if type(f) == "table" then
-      snap.rep[id] = num(f.standing)
-      snap.reaction[id] = num(f.reaction)
-    end
+    local standing = type(f) == "table" and num(f.standing) or nil
+    local reaction = type(f) == "table" and num(f.reaction) or nil
+    if standing == nil then standing = prev.rep[id] end
+    if reaction == nil then reaction = prev.reaction[id] end
+    snap.rep[id], snap.reaction[id] = standing, reaction
   end
-  for _, id in ipairs(ids(w.items)) do snap.items[id] = num(API.GetItemCount(id)) end
+  for _, id in ipairs(ids(w.items)) do
+    local count = num(API.GetItemCount(id))
+    if count == nil then count = prev.items[id] end
+    snap.items[id] = count
+  end
   return snap
 end
 
@@ -102,17 +115,18 @@ local function closeWindow()
   if anyStanding then data.standing = standing end
   if #win.quests > 0 then data.quests = win.quests end
   baseline = to
-  ns.Store.Add("change", data)
+  -- A value that went back to its start inside the window, with no turn-in, is no change.
+  if data.money or data.favor or data.rep or data.items or data.quests then ns.Store.Add("change", data) end
 end
 
 local function onChangeEvent(event, questID)
   if not baseline then return end
-  local snap = snapshot()
+  local snap = snapshot(window and window.last or baseline)
   local quest = event == "QUEST_TURNED_IN"
   if window then
-    -- Only a real change (or a turn-in) keeps the window open longer.
-    if not quest and same(window.last, snap) then return end
     window.last = snap
+    -- The close moves back while the values differ from the window's start, or on a turn-in.
+    if not quest and same(window.start, snap) then return end
   else
     if not quest and same(baseline, snap) then return end
     window = { start = baseline, last = snap, quests = {}, merchant = merchantOpen }
@@ -146,7 +160,11 @@ end
 
 -- Auction house and listings ---------------------------------------------------------------------------------
 
+local onPost
+
 local function onAHShow()
+  -- Retries a post hook that failed to install at Start.
+  ns.API.HookAuctionPosts(onPost)
   local loc = ns.API.GetAHLocation()
   if type(loc) ~= "table" then loc = {} end
   currentAH = loc
@@ -160,7 +178,9 @@ local function onAHClosed()
   currentAH = nil
 end
 
-local function onPost(post)
+-- A post-hook runs after the client sent the post, before the server answers, so a post the server
+-- rejects still gives a listing (coordinator's ruling: kept; checked in game).
+function onPost(post)
   if type(post) ~= "table" then return end
   local ah = currentAH or {}
   ns.Store.Add("listing", {
@@ -174,16 +194,21 @@ end
 local INVOICE_FIELDS = { "invoiceType", "itemName", "buyer", "sender", "bid", "buyout", "deposit", "consignment",
                          "count" }
 
+-- Seen keys live in the db (Store.MarkInvoice), so a mail still in the inbox after a /reload is not
+-- recorded again. "#n" counts identical mails within one inbox scan, so two equal sales stay two.
 local function onMailUpdate()
   local invoices = ns.API.GetInvoices()
   if type(invoices) ~= "table" then return end
+  local occurrences = {}
   for _, inv in ipairs(invoices) do
     if type(inv) == "table" then
       local parts = {}
       for _, field in ipairs(INVOICE_FIELDS) do parts[#parts + 1] = tostring(inv[field]) end
-      local key = table.concat(parts, "\031")
-      if not seenInvoices[key] then
-        seenInvoices[key] = true
+      local content = table.concat(parts, "\031")
+      occurrences[content] = (occurrences[content] or 0) + 1
+      local key = content .. "#" .. occurrences[content]
+      if not ns.Store.InvoiceSeen(key) then
+        ns.Store.MarkInvoice(key)
         ns.Store.Add("invoice", inv)
       end
     end
@@ -195,16 +220,24 @@ end
 local function readRecipes()
   local open = ns.API.GetOpenRecipes()
   if type(open) ~= "table" or type(open.recipes) ~= "table" then return end
-  local parts = { tostring(open.profession) }
-  for _, r in ipairs(open.recipes) do parts[#parts + 1] = tostring(type(r) == "table" and r.spell) end
-  local key = table.concat(parts, ",")
+  local spells = {}
+  for _, r in ipairs(open.recipes) do
+    if type(r) == "table" and type(r.spell) == "number" then spells[#spells + 1] = r.spell end
+  end
+  table.sort(spells)
+  local key = tostring(open.profession) .. ":" .. table.concat(spells, ",")
   if seenRecipeSets[key] then return end
   seenRecipeSets[key] = true
   ns.Store.Add("recipes", open)
 end
 
+-- The event fires in bursts; only the last one of a burst reads the window.
 local function onTradeSkillUpdate()
-  ns.API.After(Recorders.READ_DELAY, readRecipes)
+  tradeGen = tradeGen + 1
+  local gen = tradeGen
+  ns.API.After(Recorders.READ_DELAY, function()
+    if gen == tradeGen then readRecipes() end
+  end)
 end
 
 -- Quests -------------------------------------------------------------------------------------------------------------

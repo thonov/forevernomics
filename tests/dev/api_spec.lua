@@ -41,17 +41,17 @@ describe("API.lua recorder reads", function()
   end)
 
   it("hooks both auction posts once and reads the item", function()
-    local hooks = {}
+    local hooks, reported = {}, {}
     local API = loadAPI({
       hooksecurefunc = function(t, name, fn) hooks[#hooks + 1] = { t = t, name = name, fn = fn } end,
       C_AuctionHouse = {},
       C_Item = { DoesItemExist = function(loc) return loc.ok end, GetItemID = function() return 2840 end,
                  GetItemName = function() return "Copper Bar" end },
-      geterrorhandler = function() return function() end end,
+      geterrorhandler = function() return function(msg) reported[#reported + 1] = msg end end,
     })
     local got = {}
     API.HookAuctionPosts(function(p) got[#got + 1] = p end)
-    API.HookAuctionPosts(function() error("listener broke") end)
+    API.HookAuctionPosts(function() error("listener broke", 0) end)
     assert.equals(2, #hooks)
     assert.equals("PostCommodity", hooks[1].name)
     assert.equals("PostItem", hooks[2].name)
@@ -59,13 +59,35 @@ describe("API.lua recorder reads", function()
     hooks[2].fn({ ok = false }, 1, 1, 50, 900)
     assert.same({ { item = 2840, name = "Copper Bar", qty = 5, unitPrice = 100 },
                   { name = "Copper Bar", qty = 1, buyout = 900 } }, got)
+    assert.same({ "listener broke", "listener broke" }, reported)
+  end)
+
+  it("retries a post hook that failed and adds a listener once", function()
+    local hooks, fail = {}, true
+    local API = loadAPI({
+      hooksecurefunc = function(_, name, fn)
+        if fail then error("not yet") end
+        hooks[#hooks + 1] = { name = name, fn = fn }
+      end,
+      C_AuctionHouse = {},
+    })
+    local got = 0
+    local listener = function() got = got + 1 end
+    API.HookAuctionPosts(listener)
+    assert.equals(0, #hooks)
+    fail = false
+    API.HookAuctionPosts(listener)
+    API.HookAuctionPosts(listener)
+    assert.equals(2, #hooks)
+    hooks[1].fn({}, 1, 1, 5)
+    assert.equals(1, got)
   end)
 
   it("lists only invoice mails, with the sender", function()
     local API = loadAPI({
       GetInboxNumItems = function() return 3 end,
-      GetInboxText = function(i) return nil, nil, nil, nil, i ~= 2 end,
       GetInboxInvoiceInfo = function(i)
+        if i == 2 then return nil end
         if i == 3 then error("broken mail") end
         return "seller", "Copper Bar", "Grok", 10, 20, 3, 1, 0, 0, 0, 4
       end,

@@ -38,7 +38,7 @@ files["dev/!ForevernomicsDev/API.lua"] = {
     "issecretvalue", "seterrorhandler",
     SlashCmdList = { fields = { FNDEV = { read_only = false } }, other_fields = true },
   },
-  globals = { "ForevernomicsDevDB", "SLASH_FNDEV1" },
+  globals = { "ForevernomicsDevDB", "SLASH_FNDEV1", "UISpecialFrames" },
 }
 files["Data/**/*.lua"] = { max_line_length = false }
 -- Specs and helpers run under plain Lua 5.1 + busted, so they get back what not_globals removed.

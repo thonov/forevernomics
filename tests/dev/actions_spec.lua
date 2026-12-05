@@ -46,6 +46,12 @@ describe("actions", function()
     assert.equals(1, fake.ctl.chatHooks)
   end)
 
+  it("un-escapes the pipes Forevernomics escapes when it prints", function()
+    local ns, fake
+    ns, fake = boot({ fnSlash = function() fake.ctl.chat("a || b ||cffff0000") end })
+    assert.same({ "a | b |cffff0000" }, ns.Actions.RunSlash("version"))
+  end)
+
   it("records a failure when Forevernomics is not loaded", function()
     local ns = boot()
     local lines = ns.Actions.RunSlash("version")
@@ -56,12 +62,27 @@ describe("actions", function()
 
   it("records the error and the lines printed before /fn failed", function()
     local ns, fake
-    ns, fake = boot({ fnSlash = function()
+    ns, fake = boot({ stack = "fn stack", fnSlash = function()
       fake.ctl.chat("partial")
-      error("slash broke", 0)
+      error("Interface/AddOns/Forevernomics/Core/Slash.lua:9: slash broke", 0)
     end })
     ns.Actions.RunSlash("probe")
-    assert.same({ args = "probe", ok = false, err = "slash broke", lines = { "partial" } }, last(ns, "slash").data)
+    local msg = "Interface/AddOns/Forevernomics/Core/Slash.lua:9: slash broke"
+    assert.same({ args = "probe", ok = false, err = msg, lines = { "partial" } }, last(ns, "slash").data)
+    local errors = ns.Store.db.errors
+    assert.equals(1, #errors)
+    assert.equals(msg, errors[1].msg)
+    assert.equals("fn stack", errors[1].stack)
+    assert.equals(1, errors[1].count)
+    assert.same({ msg }, fake.ctl.prevErrors)
+    assert.is_false(ns.forwardingError)
+  end)
+
+  it("stores no error when Forevernomics is only missing", function()
+    local ns, fake = boot()
+    ns.Actions.RunSlash("version")
+    assert.same({}, ns.Store.db.errors)
+    assert.same({}, fake.ctl.prevErrors)
   end)
 
   it("records an answer", function()

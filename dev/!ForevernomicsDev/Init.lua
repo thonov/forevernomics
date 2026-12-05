@@ -43,18 +43,27 @@ function Init.On(event, fn)
 end
 
 local view -- the panel, made on the first /fnd that needs it
+local viewTried = false -- CreatePanel is called once; a failed creation is not retried
+
+local function copyText(which)
+  return ns.Panel.CopyText(which, ns.Store, ns.Actions.last)
+end
 
 local function render()
   local _, errors = ns.Store.Since(ns.Store.Session())
   view:Render(ns.Panel.Model(ns.Checklist, errors))
 end
 
--- A row button: runs its action, then draws the panel again.
+-- A panel button: a footer button opens the copy box; a row button runs its action, then the panel is
+-- drawn again.
 local function onClick(button)
   protect(function()
     if type(button) ~= "table" then return end
     local Actions = ns.Actions
-    if button.kind == "slash" then
+    if button.kind == "copy" then
+      view:ShowCopy(copyText(button.which))
+      return
+    elseif button.kind == "slash" then
       Actions.RunSlash(button.args)
     elseif button.kind == "read" then
       Actions.Read(button.reads)
@@ -66,7 +75,10 @@ local function onClick(button)
 end
 
 local function ensureView()
-  if not view then view = ns.API.CreatePanel({ onClick = onClick }) end
+  if not viewTried then
+    viewTried = true
+    view = ns.API.CreatePanel({ onClick = onClick })
+  end
   if not view then ns.API.Print("Forevernomics Dev: the panel could not be created") end
   return view
 end
@@ -82,7 +94,7 @@ function Init.Slash(msg)
       view:Toggle()
     end
   elseif COPY[cmd] then
-    if ensureView() then view:ShowCopy(ns.Panel.CopyText(COPY[cmd], ns.Store)) end
+    if ensureView() then view:ShowCopy(copyText(COPY[cmd])) end
   else
     ns.API.Print("Forevernomics Dev: /fnd [copy | errors | last]")
   end

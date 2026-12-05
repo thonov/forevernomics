@@ -10,22 +10,30 @@ Actions.last = nil -- the last slash record's data, for the copy box
 local hooked = false
 local capture -- the lines list while /fn runs, else nil
 
+-- Forevernomics' API.Print escapes "|" as "||"; the captured line gets the text it printed back.
 local function onChat(text)
-  if capture then capture[#capture + 1] = ns.API.SafeString(text) end
+  if capture then capture[#capture + 1] = (ns.API.SafeString(text):gsub("||", "|")) end
 end
 
 -- RunSlash(args) -> lines: the chat lines shown while /fn <args> ran. The chat hook goes in on the first
--- run, not at load, so a run right after ADDON_LOADED works too.
+-- run, not at load, so a run right after ADDON_LOADED works too. An error /fn throws is stored with its
+-- stack (row 1 judges Forevernomics' load errors) and forwarded to the game, as the dispatcher does.
 function Actions.RunSlash(args)
   local API = ns.API
   if not hooked then hooked = API.HookChat(onChat) == true end
   local outer = capture
   local lines = {}
   capture = lines
-  local ok, err = API.RunFnSlash(args)
+  local ok, err, stack = API.RunFnSlash(args)
   capture = outer
   local data = { args = args, ok = ok == true, lines = lines }
   if not data.ok then data.err = API.SafeString(err) end
+  if not data.ok and stack ~= nil then
+    pcall(ns.Store.AddError, data.err, stack)
+    ns.forwardingError = true
+    pcall(API.ReportError, err)
+    ns.forwardingError = false
+  end
   Actions.last = data
   ns.Store.Add("slash", data)
   return lines

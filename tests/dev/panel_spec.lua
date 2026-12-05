@@ -35,10 +35,24 @@ describe("panel model", function()
                   buttons = { { label = "Run", kind = "slash", args = "version" } } }, r)
     assert.same({ { label = "Read", kind = "read", reads = READS } }, model.rows[2].buttons)
     assert.same({
-      { label = "Writ 264136: Can accept", kind = "answer", row = "6", subject = "264136", choice = "can" },
-      { label = "Writ 264136: Cannot accept", kind = "answer", row = "6", subject = "264136", choice = "cannot" },
+      { label = "Writ 264136: Can accept", kind = "answer", row = "6", subject = "264136", choice = "can",
+        question = "Writ 264136", choiceLabel = "Can accept" },
+      { label = "Writ 264136: Cannot accept", kind = "answer", row = "6", subject = "264136", choice = "cannot",
+        question = "Writ 264136", choiceLabel = "Cannot accept" },
     }, model.rows[3].buttons)
     assert.same({}, model.rows[4].buttons)
+    assert.equals("recorded automatically", model.rows[4].note)
+    assert.is_true(model.rows[4].auto)
+  end)
+
+  it("has footer buttons that open the copy box, with the error count", function()
+    local ns = dev.boot()
+    assert.same({
+      { label = "2 errors", kind = "copy", which = "errors" },
+      { label = "Last output", kind = "copy", which = "last" },
+      { label = "Session", kind = "copy", which = "session" },
+    }, ns.Panel.Model(CHECKLIST, { {}, {} }).footer)
+    assert.equals("0 errors", ns.Panel.Model(nil, {}).footer[1].label)
   end)
 
   it("builds the panel from a generated Checklist.lua", function()
@@ -51,11 +65,14 @@ describe("panel model", function()
     assert.same({ { id = 3402, kind = "currency" }, { id = 2587, kind = "faction" } }, rows[2].buttons[1].reads)
     local labels = {}
     for _, b in ipairs(rows[3].buttons) do
-      labels[#labels + 1] = b.label .. "|" .. b.subject .. "|" .. b.choice
+      labels[#labels + 1] = table.concat({ b.label, b.subject, b.choice, b.question, b.choiceLabel }, "|")
     end
-    assert.same({ "Writ 264136: Can accept|264136|can", "Writ 264136: Cannot accept|264136|cannot",
-                  "Writ 264139: Can accept|264139|can", "Writ 264139: Cannot accept|264139|cannot" }, labels)
+    assert.same({ "Writ 264136: Can accept|264136|can|Writ 264136|Can accept",
+                  "Writ 264136: Cannot accept|264136|cannot|Writ 264136|Cannot accept",
+                  "Writ 264139: Can accept|264139|can|Writ 264139|Can accept",
+                  "Writ 264139: Cannot accept|264139|cannot|Writ 264139|Cannot accept" }, labels)
     assert.same({}, rows[4].buttons)
+    assert.equals("recorded automatically; compared 0, other recipes 0", rows[4].note)
     assert.equals("needs you", rows[3].status)
   end)
 
@@ -86,15 +103,23 @@ describe("copy text", function()
     assert.equals("no errors this session", ns.Panel.CopyText("errors", ns.Store))
   end)
 
+  it("prefers the Actions' last output and falls back to the store", function()
+    local ns = boot()
+    ns.Store.Add("slash", { args = "stored", ok = true, lines = {} })
+    assert.equals("/fn kept -> ok\nx", ns.Panel.CopyText("last", ns.Store, { args = "kept", ok = true, lines = { "x" } }))
+    assert.equals("/fn stored -> ok", ns.Panel.CopyText("last", ns.Store))
+  end)
+
   it("gives the last /fn output", function()
     local ns, fake
     ns, fake = boot({ fnSlash = function() fake.ctl.chat("line 1"); fake.ctl.chat("line 2") end })
     assert.equals("no /fn output this session", ns.Panel.CopyText("last", ns.Store))
     ns.Actions.RunSlash("probe")
-    assert.equals("/fn probe -> ok\nline 1\nline 2", ns.Panel.CopyText("last", ns.Store))
+    assert.equals("/fn probe -> ok\nline 1\nline 2", ns.Panel.CopyText("last", ns.Store, ns.Actions.last))
     fake.ctl.state.fnSlash = nil
     ns.Actions.RunSlash("version")
-    assert.equals("/fn version -> error: Forevernomics is not loaded", ns.Panel.CopyText("last", ns.Store))
+    assert.equals("/fn version -> error: Forevernomics is not loaded",
+                  ns.Panel.CopyText("last", ns.Store, ns.Actions.last))
   end)
 end)
 
@@ -107,7 +132,7 @@ describe("/fnd", function()
     ns.Actions.Answer("6", "264136", "can")
     slash(fake, "copy")
     assert.same({ table.concat({
-      "session 5000: 2 records, 0 errors",
+      "session 5000 (since the last /reload): 2 records, 0 errors",
       'session {firstLoaded=true,fnLoaded=false,fnVersion="0.1.0",helper="0.1.0"}',
       'answer {choice="can",row="6",subject="264136"}',
     }, "\n") }, fake.ctl.panel.copies)
@@ -118,7 +143,7 @@ describe("/fnd", function()
     ns.Store.Add("read", { currencies = { [3402] = "Merchant's \"Favor\"" } })
     ns.Store.Add("slash", { args = "x", ok = true, lines = { "a\nb", "c" } })
     assert.equals(table.concat({
-      "session 5000: 2 records, 0 errors",
+      "session 5000 (since the last /reload): 2 records, 0 errors",
       'read {currencies={[3402]="Merchant\'s \\"Favor\\""}}',
       'slash {args="x",lines={"a\\nb","c"},ok=true}',
     }, "\n"), ns.Panel.CopyText("session", ns.Store))
@@ -138,7 +163,30 @@ describe("/fnd", function()
     slash(fake, "errors")
     slash(fake, "last")
     assert.same({ "no errors this session", "no /fn output this session" }, fake.ctl.panel.copies)
-    assert.is_table(ns.Panel)
+    assert.is_nil(ns.Actions.last)
+  end)
+
+  it("opens the copy box from the panel's footer buttons", function()
+    local ns, fake = boot({ now = 5000, checklist = CHECKLIST, stack = "s" })
+    slash(fake, "")
+    fake.ctl.raise("boom")
+    slash(fake, "")
+    assert.equals("1 errors", fake.ctl.panel.model.footer[1].label)
+    fake.ctl.clickFooter(1)
+    fake.ctl.clickFooter(3)
+    assert.same({ "[1] boom (x1, Forevernomics 0.1.0, helper 0.1.0)\ns",
+                  ns.Panel.CopyText("session", ns.Store) }, fake.ctl.panel.copies)
+  end)
+
+  it("creates the panel once, also when that failed", function()
+    local ns, fake = boot()
+    local calls = 0
+    ns.API.CreatePanel = function() calls = calls + 1 end
+    slash(fake, "")
+    slash(fake, "copy")
+    assert.equals(1, calls)
+    assert.same({ "Forevernomics Dev: the panel could not be created",
+                  "Forevernomics Dev: the panel could not be created" }, fake.ctl.printed)
   end)
 
   it("prints the usage for anything else", function()

@@ -331,13 +331,18 @@ function API.HookChat(fn)
   return chatHooked
 end
 
--- Runs /fn <args> through Forevernomics' own slash handler. ok, err.
+-- Runs /fn <args> through Forevernomics' own slash handler: true; or false, err when it is not loaded; or
+-- false, message, stack when it threw.
 function API.RunFnSlash(args)
   local handler = safe(function() return SlashCmdList.FOREVERNOMICS end)
   if type(handler) ~= "function" then return false, "Forevernomics is not loaded" end
-  local ok, err = pcall(handler, args)
+  local stack
+  local ok, err = xpcall(function() handler(args) end, function(msg)
+    stack = API.Stack(2)
+    return msg
+  end)
   if ok then return true end
-  return false, safeString(err)
+  return false, safeString(err), stack or ""
 end
 
 function API.GetCurrencyName(id)
@@ -350,19 +355,29 @@ end
 
 -- Panel and copy box (in-game only: no spec drives these frames) -------------------------------------------------
 
-local PANEL_WIDTH, TEXT_WIDTH, BUTTON_WIDTH, LINE = 760, 400, 160, 22
-local BUTTONS_PER_LINE = 2
+local PANEL_W, PANEL_H, CONTENT_W, LINE, GAP = 800, 560, 740, 22, 4
+local BUTTON_PAD, BUTTON_MIN = 24, 60
+local PANEL_NAME, COPY_NAME = "ForevernomicsDevPanel", "ForevernomicsDevCopy"
+
+-- Escape closes a frame listed in UISpecialFrames.
+local function closeOnEscape(name)
+  safe(function() UISpecialFrames[#UISpecialFrames + 1] = name end)
+end
+
+local function movable(f)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+end
 
 local function newCopyFrame()
-  local copy = CreateFrame("Frame", "ForevernomicsDevCopy", UIParent, "BasicFrameTemplateWithInset")
+  local copy = CreateFrame("Frame", COPY_NAME, UIParent, "BasicFrameTemplateWithInset")
   copy:SetSize(620, 420)
   copy:SetPoint("CENTER", 40, -40)
   copy:SetFrameStrata("DIALOG")
-  copy:SetMovable(true)
-  copy:EnableMouse(true)
-  copy:RegisterForDrag("LeftButton")
-  copy:SetScript("OnDragStart", copy.StartMoving)
-  copy:SetScript("OnDragStop", copy.StopMovingOrSizing)
+  movable(copy)
   copy.TitleText:SetText("Forevernomics Dev: Ctrl+C to copy")
   local scroll = CreateFrame("ScrollFrame", nil, copy, "InputScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 14, -32)
@@ -375,100 +390,152 @@ local function newCopyFrame()
   if scroll.CharCount then scroll.CharCount:Hide() end
   copy.box = box
   copy:Hide()
+  closeOnEscape(COPY_NAME)
   return copy
 end
 
 local function newPanelFrame()
-  local panel = CreateFrame("Frame", "ForevernomicsDevPanel", UIParent, "BasicFrameTemplateWithInset")
-  panel:SetSize(PANEL_WIDTH, 120)
+  local panel = CreateFrame("Frame", PANEL_NAME, UIParent, "BasicFrameTemplateWithInset")
+  panel:SetSize(PANEL_W, PANEL_H)
   panel:SetPoint("CENTER")
   panel:SetFrameStrata("HIGH")
-  panel:SetMovable(true)
-  panel:EnableMouse(true)
-  panel:RegisterForDrag("LeftButton")
-  panel:SetScript("OnDragStart", panel.StartMoving)
-  panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
-  panel.texts, panel.buttons = {}, {}
-  panel.footer = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  panel.footer:SetPoint("BOTTOMLEFT", 14, 10)
+  movable(panel)
+  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 12, -30)
+  scroll:SetPoint("BOTTOMRIGHT", -32, 40)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(CONTENT_W, 1)
+  scroll:SetScrollChild(content)
+  panel.content = content
+  -- Pools, reused on each render: wrapped row texts, one-line labels, row buttons, footer buttons.
+  panel.wrapped, panel.labels, panel.buttons, panel.footer = {}, {}, {}, {}
   panel:Hide()
+  closeOnEscape(PANEL_NAME)
   return panel
 end
 
-local function textAt(panel, i)
-  local fs = panel.texts[i]
+local function fontAt(pool, parent, i, wrap)
+  local fs = pool[i]
   if not fs then
-    fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetWidth(TEXT_WIDTH)
+    fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fs:SetJustifyH("LEFT")
-    fs:SetWordWrap(false)
-    panel.texts[i] = fs
+    fs:SetWordWrap(wrap)
+    if wrap then fs:SetWidth(CONTENT_W) end
+    pool[i] = fs
   end
   return fs
 end
 
-local function buttonAt(panel, i, onClick)
-  local b = panel.buttons[i]
+local function buttonAt(pool, parent, i, onClick)
+  local b = pool[i]
   if not b then
-    b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    b:SetSize(BUTTON_WIDTH, LINE - 2)
+    b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetScript("OnClick", function(self) onClick(self.action) end)
-    panel.buttons[i] = b
+    pool[i] = b
   end
   return b
 end
 
-local function renderPanel(panel, model, onClick)
-  panel.TitleText:SetText(safeString(model.title))
-  local y, nText, nButton = -30, 0, 0
-  for _, row in ipairs(model.rows or {}) do
-    nText = nText + 1
-    local fs = textAt(panel, nText)
-    fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", 14, y - 4)
-    local note = (row.note ~= nil and row.note ~= "") and (" (" .. safeString(row.note) .. ")") or ""
-    fs:SetText(("[%s] %s %s: %s%s"):format(safeString(row.status), safeString(row.id), safeString(row.label),
-                                            safeString(row.text), note))
-    fs:Show()
-    local lines = 1
-    for j, action in ipairs(row.buttons or {}) do
-      nButton = nButton + 1
-      local b = buttonAt(panel, nButton, onClick)
-      local col, line = (j - 1) % BUTTONS_PER_LINE, math.floor((j - 1) / BUTTONS_PER_LINE)
-      b:ClearAllPoints()
-      b:SetPoint("TOPLEFT", 14 + TEXT_WIDTH + 8 + col * (BUTTON_WIDTH + 4), y - line * LINE)
-      b:SetText(safeString(action.label))
-      b.action = action
-      b:Show()
-      lines = line + 1
-    end
-    y = y - lines * LINE
-  end
-  for i = nText + 1, #panel.texts do panel.texts[i]:Hide() end
-  for i = nButton + 1, #panel.buttons do
-    panel.buttons[i].action = nil
-    panel.buttons[i]:Hide()
-  end
-  panel.footer:SetText(("%d errors this session (/fnd errors). /fnd copy: session records"):format(model.errors or 0))
-  panel:SetHeight(-y + 36)
+-- Places a button sized to its text at point, x, y; returns its width.
+local function placeButton(b, action, text, point, x, y)
+  b:SetText(safeString(text))
+  local width = math.max(BUTTON_MIN, b:GetFontString():GetStringWidth() + BUTTON_PAD)
+  b:SetSize(width, LINE - 2)
+  b:ClearAllPoints()
+  b:SetPoint(point, x, y)
+  b.action = action
+  b:Show()
+  return width
 end
 
--- handlers.onClick(button) for a row button (a model button table). Returns the view, or nil when the
--- frames could not be made. Each view method is guarded.
+local function hideRest(pool, from)
+  for i = from, #pool do
+    pool[i].action = nil
+    pool[i]:Hide()
+  end
+end
+
+-- Row layout: the wrapped "<id> <label>: <text>", a wrapped "[status] note" line, then the buttons: an
+-- answer row gets one line per question (its label, then a button per choice), other rows one line.
+local function renderPanel(panel, model, onClick)
+  panel.TitleText:SetText(safeString(model.title))
+  local content = panel.content
+  local y, nWrapped, nLabel, nButton = -4, 0, 0, 0
+  local function wrapped(text)
+    nWrapped = nWrapped + 1
+    local fs = fontAt(panel.wrapped, content, nWrapped, true)
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", 0, y)
+    fs:SetText(text)
+    fs:Show()
+    y = y - fs:GetStringHeight() - GAP
+  end
+  for _, row in ipairs(model.rows or {}) do
+    wrapped(("%s %s: %s"):format(safeString(row.id), safeString(row.label), safeString(row.text)))
+    local note = (row.note ~= nil and row.note ~= "") and (" " .. safeString(row.note)) or ""
+    wrapped(("    [%s]%s"):format(safeString(row.status), note))
+    local x, lineQuestion, onLine = 16, nil, false
+    for _, action in ipairs(row.buttons or {}) do
+      local text = action.label
+      if action.question ~= nil then
+        text = action.choiceLabel
+        if action.question ~= lineQuestion then
+          if onLine then y = y - LINE end
+          lineQuestion, x = action.question, 16
+          nLabel = nLabel + 1
+          local fs = fontAt(panel.labels, content, nLabel, false)
+          fs:ClearAllPoints()
+          fs:SetPoint("TOPLEFT", x, y - 4)
+          fs:SetText(safeString(action.question))
+          fs:Show()
+          x = x + fs:GetStringWidth() + 8
+        end
+      end
+      nButton = nButton + 1
+      x = x + placeButton(buttonAt(panel.buttons, content, nButton, onClick), action, text, "TOPLEFT", x, y) + GAP
+      onLine = true
+    end
+    if onLine then y = y - LINE end
+    y = y - 2 * GAP
+  end
+  for i = nWrapped + 1, #panel.wrapped do panel.wrapped[i]:Hide() end
+  for i = nLabel + 1, #panel.labels do panel.labels[i]:Hide() end
+  hideRest(panel.buttons, nButton + 1)
+  content:SetHeight(math.max(1, -y))
+  local x = 14
+  for i, action in ipairs(model.footer or {}) do
+    local b = buttonAt(panel.footer, panel, i, onClick)
+    x = x + placeButton(b, action, action.label, "BOTTOMLEFT", x, 12) + GAP
+  end
+  hideRest(panel.footer, #(model.footer or {}) + 1)
+end
+
+local view, copy -- made once; a failed creation is remembered and not retried
+local panelFailed, copyFailed = false, false
+
+-- handlers.onClick(button) for a panel button (a model button table). Returns the view (the same one on a
+-- later call), or nil when the frame could not be made. Each view method is guarded.
 function API.CreatePanel(handlers)
+  if view or panelFailed then return view end
   local panel = safe(newPanelFrame)
-  if not panel then return nil end
-  local copy
+  if not panel then
+    panelFailed = true
+    return nil
+  end
   local function onClick(action)
     local ok, err = pcall(handlers.onClick, action)
     if not ok then API.ReportError(err) end
   end
-  local view = {}
+  view = {}
   function view:Render(model) safe(function() renderPanel(panel, model, onClick) end) end
   function view:Toggle() safe(function() panel:SetShown(not panel:IsShown()) end) end
   function view:ShowCopy(text)
+    if not copy and not copyFailed then
+      copy = safe(newCopyFrame)
+      copyFailed = copy == nil
+    end
+    if not copy then return end
     safe(function()
-      copy = copy or newCopyFrame()
       copy:Show()
       copy.box:SetText(text)
       copy.box:SetFocus()

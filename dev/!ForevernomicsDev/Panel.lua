@@ -26,17 +26,33 @@ local function buttonsOf(row)
     for _, q in ipairs(list(row.questions)) do
       for _, c in ipairs(list(q.choices)) do
         buttons[#buttons + 1] = { label = str(q.label) .. ": " .. str(c.label), kind = "answer", row = row.id,
-                                  subject = q.subject, choice = c.key }
+                                  subject = q.subject, choice = c.key, question = str(q.label),
+                                  choiceLabel = str(c.label) }
       end
     end
   end
   return buttons
 end
 
--- Model(checklist, newErrors) -> { title, errors, rows }: checklist in the Checklist.lua schema (or nil),
--- newErrors this session's error entries; errors is their number.
+Panel.AUTO = "recorded automatically"
+
+-- A passive row's note says that nothing needs pressing.
+local function noteOf(row)
+  local note = str(row.note)
+  if row.action ~= "passive" then return note end
+  if note == "" then return Panel.AUTO end
+  return Panel.AUTO .. "; " .. note
+end
+
+-- Model(checklist, newErrors) -> { title, errors, rows, footer }: checklist in the Checklist.lua schema (or
+-- nil), newErrors this session's error entries; errors is their number. The footer buttons open the copy box.
 function Panel.Model(checklist, newErrors)
-  local model = { errors = #list(newErrors), rows = {} }
+  local n = #list(newErrors)
+  local model = { errors = n, rows = {}, footer = {
+    { label = n .. " errors", kind = "copy", which = "errors" },
+    { label = "Last output", kind = "copy", which = "last" },
+    { label = "Session", kind = "copy", which = "session" },
+  } }
   if type(checklist) ~= "table" or type(checklist.rows) ~= "table" then
     model.title = "Forevernomics Dev"
     model.rows[1] = { id = "", label = "No checklist", text = Panel.HINT, status = "", note = "", buttons = {} }
@@ -46,7 +62,8 @@ function Panel.Model(checklist, newErrors)
   for _, row in ipairs(checklist.rows) do
     if type(row) == "table" then
       model.rows[#model.rows + 1] = { id = str(row.id), label = str(row.label), text = str(row.text),
-                                      status = str(row.status), note = str(row.note), buttons = buttonsOf(row) }
+                                      status = str(row.status), note = noteOf(row), buttons = buttonsOf(row),
+                                      auto = row.action == "passive" or nil }
     end
   end
   return model
@@ -100,10 +117,12 @@ function compact(v)
 end
 Panel.Compact = compact
 
-local function lastText(records)
-  local data
-  for _, r in ipairs(records) do
-    if r.kind == "slash" and type(r.data) == "table" then data = r.data end
+local function lastText(records, data)
+  if type(data) ~= "table" then
+    data = nil
+    for _, r in ipairs(records) do
+      if r.kind == "slash" and type(r.data) == "table" then data = r.data end
+    end
   end
   if not data then return "no /fn output this session" end
   local lines = { ("/fn %s -> %s"):format(str(data.args), data.ok and "ok" or ("error: " .. str(data.err))) }
@@ -124,17 +143,19 @@ local function errorsText(errors)
 end
 
 local function sessionText(session, records, errors)
-  local lines = { ("session %s: %d records, %d errors"):format(str(session), #records, #errors) }
+  local head = ("session %s (since the last /reload): %d records, %d errors"):format(str(session), #records, #errors)
+  local lines = { head }
   for _, r in ipairs(records) do lines[#lines + 1] = str(r.kind) .. " " .. compact(r.data) end
   return table.concat(lines, "\n")
 end
 
 -- CopyText(which, store) -> text for the copy box: "last" (the last /fn output), "errors" (this session's
--- errors with stacks) or "session" (one line per record this session). store is ns.Store.
-function Panel.CopyText(which, store)
+-- errors with stacks) or "session" (one line per record since the last /reload). store is ns.Store; last is
+-- ns.Actions.last (passed in, so this file stays pure), else the last slash record of the session is used.
+function Panel.CopyText(which, store, last)
   local session = store.Session()
   local records, errors = store.Since(session)
-  if which == "last" then return lastText(records) end
+  if which == "last" then return lastText(records, last) end
   if which == "errors" then return errorsText(errors) end
   return sessionText(session, records, errors)
 end

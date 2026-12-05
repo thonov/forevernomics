@@ -184,8 +184,9 @@ describe("API.lua actions and panel", function()
     local API = loadAPI({ SlashCmdList = { FOREVERNOMICS = function(args) got = args end } })
     assert.same({ true }, { API.RunFnSlash("probe ah") })
     assert.equals("probe ah", got)
-    local broken = loadAPI({ SlashCmdList = { FOREVERNOMICS = function() error("slash broke", 0) end } })
-    assert.same({ false, "slash broke" }, { broken.RunFnSlash("x") })
+    local broken = loadAPI({ SlashCmdList = { FOREVERNOMICS = function() error("slash broke", 0) end },
+                             debugstack = function() return "game stack" end })
+    assert.same({ false, "slash broke", "game stack" }, { broken.RunFnSlash("x") })
   end)
 
   it("reads currency and faction names", function()
@@ -209,12 +210,32 @@ describe("API.lua actions and panel", function()
     })
     local got = {}
     assert.is_true(API.HookChat(function(text) got[#got + 1] = text end))
-    assert.is_true(API.HookChat(function() error("listener broke", 0) end))
+    assert.is_true(API.HookChat(function() error("second listener is not added", 0) end))
     assert.equals(1, #hooks)
     assert.equals(chat, hooks[1].t)
     assert.equals("AddMessage", hooks[1].name)
     hooks[1].fn(chat, "hello", 1, 1, 1)
     assert.same({ "hello" }, got)
     assert.same({}, reported)
+  end)
+
+  it("does not try again to make a panel that failed", function()
+    local calls = 0
+    local API = loadAPI({ CreateFrame = function() calls = calls + 1; error("no frames") end, UIParent = {} })
+    assert.is_nil(API.CreatePanel({}))
+    assert.is_nil(API.CreatePanel({}))
+    assert.equals(1, calls)
+  end)
+
+  it("reports an error of the chat listener", function()
+    local hook, reported = nil, {}
+    local API = loadAPI({
+      DEFAULT_CHAT_FRAME = {},
+      hooksecurefunc = function(_, _, fn) hook = fn end,
+      geterrorhandler = function() return function(msg) reported[#reported + 1] = msg end end,
+    })
+    assert.is_true(API.HookChat(function() error("listener broke", 0) end))
+    hook({}, "hello")
+    assert.same({ "listener broke" }, reported)
   end)
 end)

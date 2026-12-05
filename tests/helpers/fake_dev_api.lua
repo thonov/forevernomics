@@ -159,9 +159,12 @@ function FakeDevAPI.new(state)
   function ctl.chat(text)
     if chatListener then chatListener(text) end
   end
+  -- Like API.lua: a thrown error gives false, message, stack (s.stack).
   function fake.RunFnSlash(args)
     if not s.fnSlash then return false, "Forevernomics is not loaded" end
-    return pcall(s.fnSlash, args)
+    local ok, err = xpcall(function() s.fnSlash(args) end, function(msg) return msg end)
+    if ok then return true end
+    return false, safeString(err), s.stack
   end
   function fake.GetCurrencyName(id) return s.currencies[id] and s.currencies[id].name end
   function fake.GetFactionName(id) return s.factions[id] and s.factions[id].name end
@@ -180,6 +183,11 @@ function FakeDevAPI.new(state)
   function ctl.click(r, b)
     local panel = ctl.panel
     panel.handlers.onClick(panel.model.rows[r].buttons[b])
+  end
+  -- Clicks footer button i of the last rendered model.
+  function ctl.clickFooter(i)
+    local panel = ctl.panel
+    panel.handlers.onClick(panel.model.footer[i])
   end
 
   return fake

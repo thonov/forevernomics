@@ -22,6 +22,7 @@ local function safeString(v)
   if ok and type(text) == "string" then return text end
   return "<unprintable>"
 end
+API.SafeString = safeString
 
 local frame, eventHandler
 
@@ -96,7 +97,9 @@ function API.InstallErrorHandler(onError)
   safe(function()
     local prev = geterrorhandler()
     seterrorhandler(function(msg, ...)
-      pcall(function() onError(safeString(msg), safeString(debugstack(2))) end)
+      -- Level 4 starts at the erroring frame: 1 is this closure, 2 is pcall (a C frame counts as a
+      -- level), 3 is the handler the client called, 4 is where the error was raised.
+      pcall(function() onError(safeString(msg), safeString(debugstack(4))) end)
       return prev(msg, ...)
     end)
   end)

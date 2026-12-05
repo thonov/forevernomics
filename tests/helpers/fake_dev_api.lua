@@ -81,6 +81,7 @@ function FakeDevAPI.new(state)
     if ok and type(text) == "string" then return text end
     return "<unprintable>"
   end
+  fake.SafeString = safeString
   -- Chains like API.lua: onError (and its arguments) under pcall, then the previous handler, always.
   function fake.InstallErrorHandler(onError)
     local prev = errorHandler

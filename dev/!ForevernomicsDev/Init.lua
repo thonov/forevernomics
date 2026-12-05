@@ -19,7 +19,8 @@ local function dispatch(event, ...)
     if not ok then
       local msg = type(err) == "table" and err.msg or err
       local stack = type(err) == "table" and err.stack or nil
-      pcall(ns.Store.AddError, msg, stack or "")
+      -- A safe string, so an error object whose __tostring throws is still stored.
+      pcall(ns.Store.AddError, ns.API.SafeString(msg), stack or "")
       -- Shown in game too; Errors.lua skips recording it a second time.
       ns.forwardingError = true
       pcall(ns.API.ReportError, msg)

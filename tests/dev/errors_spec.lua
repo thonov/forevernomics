@@ -37,11 +37,11 @@ describe("Error capture", function()
 
   it("API.lua chains onto the game's handler even for an unprintable message", function()
     local current
-    local prevCalls = {}
+    local prevCalls, levels = {}, {}
     local globals = {
       geterrorhandler = function() return current end,
       seterrorhandler = function(fn) current = fn end,
-      debugstack = function() return "game stack" end,
+      debugstack = function(level) levels[#levels + 1] = level; return "game stack" end,
       issecretvalue = function() return false end,
     }
     current = function(msg) prevCalls[#prevCalls + 1] = msg end
@@ -54,6 +54,8 @@ describe("Error capture", function()
     current("plain")
     assert.same({ bad, "plain" }, prevCalls)
     assert.same({ { "<unprintable>", "game stack" }, { "plain", "game stack" } }, seen)
+    -- Closure, pcall and handler sit above the erroring frame.
+    assert.same({ 4, 4 }, levels)
     ns.API.InstallErrorHandler(function() error("recorder broke", 0) end)
     current("again")
     assert.equals("again", prevCalls[3])

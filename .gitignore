@@ -7,3 +7,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 tools/.cache/
+dev/!ForevernomicsDev/Checklist.lua
+tools/.local/

@@ -1,6 +1,7 @@
 codes = true
 max_line_length = 120
-exclude_files = { ".lua/**", ".luarocks/**", ".install/**", "lua_modules/**", ".venv/**", "tools/tests/fixtures/devwatch/**" }
+exclude_files = { ".lua/**", ".luarocks/**", ".install/**", "lua_modules/**", ".venv/**", "tools/tests/fixtures/devwatch/**",
+                  "dev/!ForevernomicsDev/Checklist.lua" }
 ignore = { "212/self", "21[12]/_.*" }
 
 -- Pure layers: luacheck's built-in lua51 std, which carries the 5.1 field lists of string/table/
@@ -25,6 +26,16 @@ files["Core/API.lua"] = {
     "date", "geterrorhandler", "issecretvalue",
   },
   globals = { "_G", "ForevernomicsDB", "ForevernomicsChar", "SlashCmdList" },
+}
+-- dev/!ForevernomicsDev/API.lua is the only helper file that touches game globals; the others stay pure.
+files["dev/!ForevernomicsDev/API.lua"] = {
+  read_globals = {
+    "C_AddOns", "C_Timer", "CreateFrame", "DEFAULT_CHAT_FRAME", "GetBuildInfo", "GetRealmName",
+    "GetServerTime", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "issecretvalue",
+    "seterrorhandler",
+    SlashCmdList = { fields = { FNDEV = { read_only = false } }, other_fields = true },
+  },
+  globals = { "ForevernomicsDevDB", "SLASH_FNDEV1" },
 }
 files["Data/**/*.lua"] = { max_line_length = false }
 -- Specs and helpers run under plain Lua 5.1 + busted, so they get back what not_globals removed.

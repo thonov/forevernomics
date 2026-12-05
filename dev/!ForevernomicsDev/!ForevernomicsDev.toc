@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Forevernomics Dev
+## Notes: Developer-only checklist recorder for Forevernomics. Not for players.
+## Author: thonov
+## Version: 0.1.0
+## SavedVariables: ForevernomicsDevDB
+
+API.lua
+Store.lua
+Errors.lua
+Init.lua
+Checklist.lua

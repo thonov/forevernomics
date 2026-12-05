@@ -1,0 +1,102 @@
+local _, ns = ...
+
+-- ForevernomicsDevDB: the record and error ring buffers (Helper record contract). Lists are built only
+-- with t[#t + 1] = v and trimmed only with table.remove, so the game saves them as positional lists.
+local Store = {}
+ns.Store = Store
+
+Store.SCHEMA = 1
+Store.MAX_RECORDS = 2000
+Store.MAX_ERRORS = 200
+
+local session -- GetServerTime() at the helper's ADDON_LOADED
+local recordSeq, errorSeq = 0, 0
+local pending = {} -- errors raised before Attach, in order
+
+local function push(list, value, cap)
+  list[#list + 1] = value
+  while #list > cap do table.remove(list, 1) end
+end
+
+local function storeError(e)
+  local db = Store.db
+  for _, existing in ipairs(db.errors) do
+    if existing.session == session and existing.msg == e.msg and existing.stack == e.stack then
+      existing.count = (existing.count or 1) + e.count
+      return existing
+    end
+  end
+  errorSeq = errorSeq + 1
+  local entry = {
+    id = session .. "-e" .. errorSeq, session = session, t = e.t, build = e.build, msg = e.msg,
+    stack = e.stack, count = e.count, fnVersion = e.fnVersion, helper = e.helper,
+  }
+  push(db.errors, entry, Store.MAX_ERRORS)
+  return entry
+end
+
+function Store.Attach(db)
+  if type(db) ~= "table" or db.schema ~= Store.SCHEMA then
+    db = { schema = Store.SCHEMA, records = {}, errors = {} }
+  end
+  if type(db.records) ~= "table" then db.records = {} end
+  if type(db.errors) ~= "table" then db.errors = {} end
+  Store.db = db
+  session = ns.API.Now()
+  recordSeq, errorSeq = 0, 0
+  local queued = pending
+  pending = {}
+  for _, e in ipairs(queued) do storeError(e) end
+  return db
+end
+
+function Store.Session()
+  return session
+end
+
+function Store.Add(kind, data)
+  local db = Store.db
+  if not db then return nil end
+  local API = ns.API
+  local who = API.GetIdentity() or {}
+  recordSeq = recordSeq + 1
+  local record = {
+    id = session .. "-" .. recordSeq, session = session, kind = kind, t = API.Now(),
+    char = who.char, realm = who.realm, faction = who.faction, build = who.build, data = data,
+  }
+  push(db.records, record, Store.MAX_RECORDS)
+  return record
+end
+
+function Store.AddError(msg, stack)
+  local API = ns.API
+  local e = {
+    t = API.Now(), build = (API.GetIdentity() or {}).build, msg = tostring(msg), stack = tostring(stack or ""),
+    count = 1, fnVersion = API.GetFnVersion(), helper = API.GetHelperVersion(),
+  }
+  if not Store.db then
+    -- Before ADDON_LOADED the saved table is not loaded yet; keep the error until Attach.
+    for _, p in ipairs(pending) do
+      if p.msg == e.msg and p.stack == e.stack then
+        p.count = p.count + 1
+        return
+      end
+    end
+    pending[#pending + 1] = e
+    return
+  end
+  return storeError(e)
+end
+
+-- Since(session) -> records, errors: new lists of the entries from that session on.
+function Store.Since(from)
+  local records, errors = {}, {}
+  if not Store.db or from == nil then return records, errors end
+  for _, r in ipairs(Store.db.records) do
+    if type(r.session) == "number" and r.session >= from then records[#records + 1] = r end
+  end
+  for _, e in ipairs(Store.db.errors) do
+    if type(e.session) == "number" and e.session >= from then errors[#errors + 1] = e end
+  end
+  return records, errors
+end

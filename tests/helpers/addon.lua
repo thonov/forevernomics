@@ -35,15 +35,21 @@ local function compile(src, path, env)
   return chunk
 end
 
+-- addon.load(opts?) -> ns, env. opts: files (toc entries, default this addon's toc), except (set of toc
+-- entries to skip), ns, env or sandbox, name (the addon name passed to each file, default addon.NAME) and
+-- dir (a prefix joined onto each toc entry to open it, default "").
 function addon.load(opts)
   opts = opts or {}
   local files = opts.files or addon.tocFiles()
   local except = opts.except or {}
   local ns = opts.ns or {}
   local env = opts.env or Sandbox.new(opts.sandbox)
-  for _, path in ipairs(files) do
-    if not except[path] then
-      compile(readFile(path), path, env)(addon.NAME, ns)
+  local name = opts.name or addon.NAME
+  local dir = opts.dir or ""
+  for _, entry in ipairs(files) do
+    if not except[entry] then
+      local path = dir .. entry
+      compile(readFile(path), path, env)(name, ns)
     end
   end
   return ns, env

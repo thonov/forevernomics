@@ -343,3 +343,14 @@ def test_hand_write_failure_marks_its_rows_needs_you(ingest_env, monkeypatch):
     assert "(row 9a-d)" not in md and "(row 4)" not in md
     assert {k: v for k, v in files(ingest_env).items() if k != ingest_env.checklist_md} == \
            {k: v for k, v in before.items() if k != ingest_env.checklist_md}
+
+
+def test_ore_answer_changed_after_an_ingest_says_how_to_redo(ingest_env):
+    both = record("answer", {"row": "4", "subject": "248697", "choice": "both"})
+    make_wtf(ingest_env.wtf.parent, [both])
+    run_ingest(ingest_env, "m1")
+    make_wtf(ingest_env.wtf.parent, [both, record("answer", {"row": "4", "subject": "248697", "choice": "only-11370"},
+                                                  t=2000)])
+    code, report = run_ingest(ingest_env, "m1")
+    assert re.search(r"^NEEDS YOU +4 +Ore fill: .*revert the Crates\.248697\.options line in Data/Overrides\.lua "
+                     r"and delete its entry from applied\.json$", report, re.M)

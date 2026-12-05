@@ -41,6 +41,8 @@ MD_PARENTS = {"9": ("9.3", "9.7", "9.11")}
 _OTHER = {"Alliance": "Horde", "Horde": "Alliance"}
 _HOUSE_NOTE = "house unconfirmed until a sale here shows the Neutral cut (row 9.3)"
 _ORE_EDIT = 'Data/Overrides.lua ["Crates.248697.options"]'
+_ORE_REDO = ("to take the new answer, revert the Crates.248697.options line in Data/Overrides.lua and delete its "
+             "entry from applied.json")
 
 
 def _latest(recs: list[dict]) -> dict | None:
@@ -1066,6 +1068,9 @@ def finish(ctx: Context, verdicts: dict[str, Verdict]) -> None:
         if ctx.label(f"AHZones.{key}.house") == "C" or f"AHZones.{key}.house" in house_edits:
             continue
         _with_note(v, _HOUSE_NOTE)
+    ore = verdicts.get("4")
+    if ore is not None and f"Crates.{ORE_CRATE}.options: ingest set" in ore.note:   # an Editor conflict
+        _with_note(ore, _ORE_REDO)
     excluded = ("6", "9a-c", "10")
     status = {r.id: (verdicts[r.id].status if r.id in verdicts else "open") for r in ROWS if r.id != "10"}
     k = sum(1 for i, s in status.items() if i not in excluded and s == "needs you")

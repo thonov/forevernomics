@@ -115,6 +115,22 @@ describe("Error capture", function()
     assert.equals(1, ns.Store.db.errors[1].count)
   end)
 
+  it("skips BugGrabber's copy of an error this session already stored", function()
+    local ns, fake = dev.boot({ now = 5000, blockErrorHandler = true, bugGrabber = true })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    ns.Init.On("TEST_EVENT", function() error("handler broke", 0) end)
+    fake.ctl.fire("TEST_EVENT") -- the dispatcher stores it and forwards it to the game
+    fake.ctl.bugGrabbed({ message = "handler broke", stack = "bg stack" }) -- BugGrabber's copy, later
+    fake.ctl.bugGrabbed({ message = MSG, stack = "bg stack" })
+    fake.ctl.bugGrabbed({ message = MSG, stack = "bg stack 2" })
+    local errors = ns.Store.db.errors
+    assert.equals(2, #errors)
+    assert.equals("handler broke", errors[1].msg)
+    assert.equals(1, errors[1].count)
+    assert.equals(MSG, errors[2].msg)
+    assert.equals(1, errors[2].count)
+  end)
+
   it("hooks BugGrabber at login when it was not there at load", function()
     local ns, fake = dev.boot({ now = 5000, blockErrorHandler = true })
     fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")

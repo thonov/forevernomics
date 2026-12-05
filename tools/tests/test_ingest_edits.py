@@ -413,3 +413,18 @@ def test_hand_write_failure_rolls_back_every_entry_of_the_run(ingest_env, monkey
     assert ed.written == [] and ed.ledger == {} and not (ingest_env.state / "applied.json").exists()
     assert ed.rolled_back == [("9.3", "Fees.Neutral.cut"), ("8", "Vendor.3372.price")]
     assert ingest_env.hand.read_bytes() == hand_before and (ingest_env.data / "Overrides.lua").read_bytes() == ov
+
+
+def test_an_L_mean_never_refines_over_a_hand_edit(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "mean of 2", "L")]); ed.finish()
+    ov = ingest_env.data / "Overrides.lua"
+    line = next(l for l in ov.read_text(encoding="utf-8").splitlines() if l.startswith(f'  ["{path}"]'))
+    hand_line = line.replace("value = 7600", "value = 7000").replace('confidence = "L"', 'confidence = "C"')
+    ov.write_text(ov.read_text(encoding="utf-8").replace(line, hand_line), encoding="utf-8", newline="\n")
+    before = ov.read_bytes()
+    ed = editor(ingest_env)
+    conflicts, _ = ed.apply("9.11", [Measured(path, 7650, "mean of 3", "L")])
+    assert len(conflicts) == 1 and conflicts[0].startswith(f"{path}: ingest set 7600 (L) in row 9.11")
+    assert ed.finish() == [] and ov.read_bytes() == before
+    assert ledger(ingest_env)[path]["new"] == 7600

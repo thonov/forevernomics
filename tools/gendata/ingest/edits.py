@@ -245,7 +245,16 @@ class Editor:
         return (isinstance(e, Measured) and e.confidence in ("L", "C") and key in self._saved
                 and key not in self._touched and entry.get("confidence") == "L" and entry.get("row") == row_id
                 and entry.get("value") != DELETE_TEXT and not key.startswith("hand:")
-                and entry.get("value") != canonical(e))
+                and entry.get("value") != canonical(e)
+                # only over ingest's own value: a value edited by hand since then stays a conflict
+                and self._stored(e.path) == entry.get("new")
+                and self.ctx.label(e.path) == entry.get("confidence"))
+
+    def _stored(self, path: str) -> Any:
+        """The value as written: an Overrides.lua line's own value (the generated tables may not be rebuilt yet)."""
+        if path in self.ctx.overrides:
+            return _norm(self.ctx.overrides[path].value)
+        return _norm(_current(self.ctx, path, self._hand))
 
     def apply(self, row_id: str, edits: list) -> tuple[list[str], bool]:
         conflicts: list[str] = []

@@ -546,3 +546,15 @@ def test_signoff_names_row_6(ingest_env):
     verdicts["6"] = Verdict("needs you", "")
     m1.finish(ctx, verdicts)
     assert verdicts["10"].status == "open" and verdicts["10"].note == "0 open, 0 need you; review git diff, then commit; row 6 needs you"
+
+
+def test_ore_conflict_after_an_ingest_says_how_to_redo(ingest_env):
+    ctx = context([], ingest_env)
+    verdicts = {r.id: Verdict("pass", "") for r in m1.ROWS if r.id != "10"}
+    verdicts["4"] = Verdict("needs you", 'only 11370 fills the bundle; Crates.248697.options: ingest set [...] (C) in row 4')
+    m1.finish(ctx, verdicts)
+    assert verdicts["4"].note.endswith("; to take the new answer, revert the Crates.248697.options line in "
+                                       "Data/Overrides.lua and delete its entry from applied.json")
+    verdicts["4"] = Verdict("needs you", "no override Crates.248697.options; edit it")
+    m1.finish(ctx, verdicts)
+    assert "applied.json" not in verdicts["4"].note

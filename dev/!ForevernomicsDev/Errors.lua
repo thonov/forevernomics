@@ -15,8 +15,14 @@ ns.NO_CAPTURE = "error capture is not active (another addon such as BugGrabber o
 
 -- BugGrabber (loaded before the helper) keeps the error handler to itself; its callback still hands the
 -- helper each error. While the helper's own handler is active, it already recorded the error.
+-- An error whose message this session already stored (the dispatcher recorded it, then BugGrabber grabbed
+-- the forwarded copy, perhaps later) is skipped: each error appears once in /fnd errors.
 local function onGrabbed(msg, stack)
   if ns.forwardingError or ns.API.ErrorCaptureActive() then return end
+  local _, errors = ns.Store.Since(ns.Store.Session())
+  for _, e in ipairs(errors or {}) do
+    if e.msg == msg then return end
+  end
   ns.Store.AddError(msg, stack)
 end
 

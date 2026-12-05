@@ -1,0 +1,375 @@
+import json
+
+from devwatch_util import record
+
+from gendata.checks import m1
+from gendata.ingest.context import Context
+from gendata.ingest.edits import Measured
+
+
+def ch(items=None, **kw):
+    return dict({"money": 0, "favor": 0, "rep": {}, "items": items or {}, "merchant": False, "diplomat": False}, **kw)
+
+
+def context(recs, env):
+    for i, r in enumerate(recs):
+        r.setdefault("key", f"k{i:03}")
+    return Context.load(recs, env.data, env.hand)
+
+
+def judge(row_id, recs, env):
+    return next(r for r in m1.ROWS if r.id == row_id).judge(context(recs, env))
+
+
+def pv(v):
+    return {(e.path, e.value) for e in v.edits}
+
+
+def rewrite_hand(env, fn):
+    doc = json.loads(env.hand.read_text(encoding="utf-8"))
+    fn(doc)
+    env.hand.write_text(json.dumps(doc, indent=2, ensure_ascii=True) + "\n", encoding="utf-8", newline="\n")
+
+
+def change(items=None, t=1000, n=1, faction="Horde", **kw):
+    return record("change", ch(items, **kw), t=t, n=n, faction=faction)
+
+
+def fill(t=1000):
+    return change({"248690": -1, "248767": 1}, t=t)
+
+
+def turnin(favor, t, money=0):
+    return change({"248767": -1}, t=t, favor=favor, money=money)
+
+
+def writ(pouch=284585, t=900):
+    return change({str(pouch): 1, "10498": -1}, t=t, rep={"2587": 125}, quests=[94289])
+
+
+def pouch(money, t, item=284585):
+    return change({str(item): -1}, t=t, money=money)
+
+
+# -- 9.7 -----------------------------------------------------------------------------------------------------
+
+def test_two_agreeing_turnins_measure_the_group(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010), turnin(15, 1020)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}
+    assert v.edits[0].reason == "measured in game 1.60.1.fixture: 2 turn-ins of sealed 248767 agree (15 Favor)"
+
+
+def test_doubled_turnin_is_not_applied(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010), turnin(30, 1020)], ingest_env)
+    assert v.status == "open" and v.edits == []
+    assert v.note == "2 turn-ins (15, 30): need 2 that agree"
+
+
+def test_single_turnin_is_open(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010)], ingest_env)
+    assert v.status == "open" and v.edits == [] and v.note == "1 turn-in (15): need 2 that agree"
+
+
+def test_doubled_with_two_base_samples_measures(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010), turnin(30, 1020), turnin(15, 1030)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}
+
+
+def test_disagreeing_turnins_need_you(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010), turnin(20, 1020)], ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert v.note == ('turn-ins disagree (15, 20); check in game, then edit Data/Overrides.lua '
+                      '["Crates.248690.favor"] value')
+
+
+def test_turnin_without_fill_is_unattributed(ingest_env):
+    v = judge("9.7", [turnin(15, 1010), turnin(15, 1020)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "sealed 248767 was never seen being filled" in v.note
+    assert v.findings and all("248767" in f and "15" in f for f in v.findings)
+
+
+def test_sealed_filled_from_two_groups_needs_you(ingest_env):
+    recs = [fill(), change({"248682": -1, "248767": 1}, t=1005), turnin(15, 1010), turnin(15, 1020)]
+    v = judge("9.7", recs, ingest_env)
+    assert v.status == "needs you" and v.edits == []
+
+
+def test_silver_ratio_from_base_turnins(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010, 750), turnin(15, 1020, 750)], ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Crates.248690.favor", 15), ("Rewards.silver.perFavor", 50)}
+
+
+def test_silver_ratios_disagree_need_you(ingest_env):
+    v = judge("9.7", [fill(), turnin(15, 1010, 750), turnin(15, 1020, 900)], ingest_env)
+    assert v.status == "needs you" and pv(v) == {("Crates.248690.favor", 15)}
+    assert "edit tools/hand_data.json rewards.silver.perFavor" in v.note
+
+
+def test_mixed_and_other_windows_explained(ingest_env):
+    recs = [fill(), turnin(15, 1010), turnin(15, 1020),
+            change({"248767": -1, "2840": 3}, t=1030, favor=15),
+            change(t=1040, favor=20)]
+    v = judge("9.7", recs, ingest_env)
+    assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}   # combine: pass outranks unattributed
+    assert judge("9.7", recs[3:4], ingest_env).status == "unattributed"
+    assert "1030: sealed 248767 -1; items 2840:3, 248767:-1" in v.note
+    assert "1040: items none" in v.note
+    # a rep-only window and a Shipping Label window are not reported
+    v = judge("9.7", [change(t=1040, rep={"2587": 10}), change({"280179": -1}, t=1050, favor=50)], ingest_env)
+    assert v.status == "open" and "1040" not in v.note and "1050" not in v.note
+
+
+# -- 9a-a ----------------------------------------------------------------------------------------------------
+
+def test_pouch_ids_measured_and_conflict(ingest_env):
+    v = judge("9a-a", [writ()], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchItem", 284585)}
+    assert v.edits[0].reason == "measured in game 1.60.1.fixture: writ 264089 gave pouch 284585"
+    v = judge("9a-a", [writ(), writ(284586, t=950)], ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert "edit tools/hand_data.json rewards.Expert.pouchItem" in v.note
+
+
+def test_mixed_pouch_gain_is_unattributed(ingest_env):
+    v = judge("9a-a", [change({"284585": 1, "264011": -1}, t=900, rep={"2587": 125}, quests=[94289])], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "900: writ 264011 does not match quest 94289; items 264011:-1, 284585:1; quests 94289" in v.note
+
+
+# -- 9.11 ----------------------------------------------------------------------------------------------------
+
+def test_pouch_values_mean_with_L(ingest_env):
+    v = judge("9.11", [writ(), pouch(7400, 1000), pouch(7600, 1010)], ingest_env)
+    assert v.status == "pass"
+    (e,) = v.edits
+    assert (e.path, e.value, e.confidence) == ("Rewards.Expert.pouchCopper", 7500, "L")
+    assert "range 7400-7600" in e.reason
+
+
+def test_pouch_values_equal_are_C(ingest_env):
+    v = judge("9.11", [writ(), pouch(7509, 1000), pouch(7509, 1010)], ingest_env)
+    assert v.status == "pass"
+    assert v.edits == [Measured("Rewards.Expert.pouchCopper", 7509,
+                                "measured in game 1.60.1.fixture: 2 openings, all 7509", "C")]
+
+
+def test_pouch_single_opening_is_note_only(ingest_env):
+    v = judge("9.11", [writ(), pouch(7509, 1000)], ingest_env)
+    assert v.status == "open" and v.edits == [] and "7509" in v.note
+
+
+def test_pouch_without_tier_mapping_is_unattributed(ingest_env):
+    v = judge("9.11", [pouch(7400, 1000), pouch(7600, 1010)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+
+
+def test_pouch_tier_from_confirmed_hand_data(ingest_env):
+    rewrite_hand(ingest_env, lambda d: d["confidence"]["data"].__setitem__("Rewards.Expert.pouchItem", "C"))
+    v = judge("9.11", [pouch(7509, 1000), pouch(7509, 1010)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchCopper", 7509)}
+
+
+def test_two_pouches_at_once_are_unattributed_with_reason(ingest_env):
+    v = judge("9.11", [writ(), change({"284585": -2}, t=1000, money=15000)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "2 at once: space them at least 3 seconds apart" in v.note
+
+
+# -- 9a-b ----------------------------------------------------------------------------------------------------
+
+def test_receipt_cost_and_rep(ingest_env):
+    recs = [change({"262902": 1}, t=1000, favor=-15, merchant=True, standing={"2587": 5}),
+            change({"262902": -1, "248690": -1, "262917": 1}, t=1010),
+            change({"262917": -1}, t=1020, rep={"2587": 50})]
+    v = judge("9a-b", recs, ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Rewards.receipt.favor", 15), ("Rewards.receipt.item", 262902), ("Rewards.receipt.rep", 50)}
+    assert any("bought at Friendly" in x for x in v.evidence)
+    assert v.carried == ["M1 follow-up: receipt minStanding (buying above Friendly cannot prove the minimum)"]
+
+
+def test_receipt_costs_disagree_need_you(ingest_env):
+    recs = [change({"262902": 1}, t=1000, favor=-15, merchant=True, standing={"2587": 5}),
+            change({"262902": 2}, t=1010, favor=-40, merchant=True, standing={"2587": 5})]
+    v = judge("9a-b", recs, ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert "receipt costs disagree (15, 20)" in v.note
+
+
+def test_receipt_rep_with_diplomat_is_unattributed(ingest_env):
+    v = judge("9a-b", [change({"262917": -1}, t=1020, rep={"2587": 55}, diplomat=True)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "Diplomat adds an unknown bonus" in v.note
+
+
+def test_receipt_nothing_recorded_is_open(ingest_env):
+    v = judge("9a-b", [], ingest_env)
+    assert v.status == "open" and v.carried
+
+
+# -- 9.3 -----------------------------------------------------------------------------------------------------
+
+def sale(name, buyout, consignment, *, map=1454, sub="Orgrimmar", t=1000, n=1, faction="Horde", item=2840):
+    return [record("listing", {"item": item, "name": name, "qty": 1, "unitPrice": buyout, "map": map,
+                               "subZone": sub}, t=t, n=n, faction=faction),
+            record("invoice", {"invoiceType": "seller", "itemName": name, "buyout": buyout, "bid": 0,
+                               "deposit": 0, "consignment": consignment, "count": 1, "sender": "AH"},
+                   t=t + 100, n=n + 1, faction=faction)]
+
+
+def horde():
+    return sale("Copper Bar", 10000, 500)
+
+
+def neutral_15():
+    return sale("Linen Cloth", 10000, 1500, map=1434, sub="Booty Bay", t=2000, item=2589)
+
+
+def bb_ah_1435():
+    return record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"}, t=500)
+
+
+def test_horde_cut_measured_by_a_matched_sale(ingest_env):
+    v = judge("9.3", horde(), ingest_env)
+    assert v.status == "pass" and pv(v) == {("Fees.Horde.cut", 0.05)}
+    assert v.evidence == ["sold Copper Bar for 10000, cut 500, sender AH, at map 1454 / Orgrimmar"]
+    assert v.carried == ["M1 follow-up: Alliance AH cut (one character)"]
+
+
+def test_no_sale_is_open(ingest_env):
+    v = judge("9.3", [], ingest_env)
+    assert v.status == "open" and v.edits == []
+
+
+def test_neutral_sale_measures_cut_and_house(ingest_env):
+    v = judge("9.3", horde() + neutral_15(), ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15), ("AHZones.1434.house", "Neutral")}
+    house = next(e for e in v.edits if e.path == "AHZones.1434.house")
+    assert house.reason == "measured in game 1.60.1.fixture: sale at map 1434 took 0.15, the Horde AH took 0.05"
+
+
+def test_neutral_sale_without_faction_sale_edits_nothing(ingest_env):
+    v = judge("9.3", sale("Linen Cloth", 10000, 1000, map=1434, sub="Booty Bay", item=2589), ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "sell one item at the Horde AH too" in v.note
+
+
+def test_neutral_rate_equal_to_measured_faction_rate_needs_you(ingest_env):
+    recs = sale("Copper Bar", 10000, 1000) + sale("Linen Cloth", 10000, 1000, map=1434, sub="Booty Bay", t=2000,
+                                                  item=2589)
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "needs you"
+    assert not any(p.startswith(("Fees.Neutral", "AHZones")) for p, _ in pv(v))
+    assert "took the Horde cut 0.1: not a neutral house?" in v.note
+
+
+def test_neutral_sale_matched_by_subzone_is_not_a_faction_sale(ingest_env):
+    recs = horde() + sale("Linen Cloth", 10000, 1500, map=1435, sub="Booty Bay", t=2000, item=2589)
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15)}
+    assert "its AH location is not settled" in v.note
+
+
+def test_neutral_sale_after_a_rekey_measures_the_new_house(ingest_env):
+    def recs():
+        return horde() + sale("Linen Cloth", 10000, 1500, map=1435, sub="Booty Bay", t=2000, item=2589) + [bb_ah_1435()]
+    v = judge("9.3", recs(), ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15), ("AHZones.1435.house", "Neutral")}
+    assert "not settled" not in v.note
+
+    def rekey(doc):
+        doc["ahZones"]["data"]["1435"] = doc["ahZones"]["data"].pop("1434")
+    rewrite_hand(ingest_env, rekey)
+    w = judge("9.3", recs(), ingest_env)
+    assert (w.status, w.note, w.edits) == (v.status, v.note, v.edits)
+
+
+def test_faction_sale_at_neutral_rate_needs_you(ingest_env):
+    v = judge("9.3", sale("Copper Bar", 10000, 1500), ingest_env)
+    assert v.status == "needs you" and v.edits == []
+
+
+def test_other_factions_rate_equal_to_this_runs_neutral_rate_needs_you(ingest_env):
+    def recs():
+        return (sale("Copper Bar", 10000, 1000)
+                + sale("Linen Cloth", 10000, 1200, map=1434, sub="Booty Bay", t=2000, item=2589)
+                + sale("Tin Bar", 10000, 1200, map=1453, sub="Stormwind City", t=3000, faction="Alliance",
+                       item=3576))
+    v = judge("9.3", recs(), ingest_env)
+    assert v.status == "needs you"
+    assert pv(v) == {("Fees.Horde.cut", 0.1), ("Fees.Neutral.cut", 0.12), ("AHZones.1434.house", "Neutral")}
+    assert "sales at the Alliance AH show the Neutral cut 0.12" in v.note
+    rewrite_hand(ingest_env, lambda d: d["fees"]["data"]["Neutral"].__setitem__("cut", 0.12))
+    w = judge("9.3", recs(), ingest_env)
+    assert (w.status, w.note, w.edits) == (v.status, v.note, v.edits)
+
+
+def test_cut_correction_rounds_to_whole_percent(ingest_env):
+    v = judge("9.3", sale("Copper Bar", 1019, 101), ingest_env)
+    assert v.status == "pass" and pv(v) == {("Fees.Horde.cut", 0.1)}
+
+
+def test_cut_not_a_whole_percent_needs_you(ingest_env):
+    v = judge("9.3", sale("Copper Bar", 10000, 1050), ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert "cut not a whole percent: consignment 1050 of buyout 10000" in v.note
+    assert "edit tools/hand_data.json fees.Horde.cut" in v.note
+
+
+def test_unmatched_invoice_is_unattributed(ingest_env):
+    recs = [record("invoice", {"invoiceType": "seller", "itemName": "Copper Bar", "buyout": 10000, "bid": 0,
+                               "deposit": 0, "consignment": 500, "count": 1}, t=1100)]
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+
+
+def test_invoice_before_its_listing_or_other_faction_is_unattributed(ingest_env):
+    lst, inv = sale("Copper Bar", 10000, 500)
+    inv["t"] = 900
+    v = judge("9.3", [lst, inv], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    lst, inv = sale("Copper Bar", 10000, 500)
+    inv["faction"] = "Alliance"
+    v = judge("9.3", [lst, inv], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+
+
+def test_small_sale_is_not_used_for_a_new_rate(ingest_env):
+    v = judge("9.3", sale("Copper Bar", 500, 50), ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "sell for 10s or more" in v.note
+
+
+def test_small_sale_rated_against_the_large_sales_rate(ingest_env):
+    def recs():
+        return sale("Copper Bar", 10000, 1000) + sale("Linen Cloth", 500, 50, t=2000, item=2589)
+    v = judge("9.3", recs(), ingest_env)
+    assert v.status == "pass" and pv(v) == {("Fees.Horde.cut", 0.1)}
+    assert "sell for 10s or more" not in v.note
+    rewrite_hand(ingest_env, lambda d: d["fees"]["data"]["Horde"].__setitem__("cut", 0.1))
+    w = judge("9.3", recs(), ingest_env)
+    assert (w.status, w.note, w.edits) == (v.status, v.note, v.edits)
+
+
+def test_small_sale_at_the_current_cut_measures_it(ingest_env):
+    v = judge("9.3", sale("Copper Bar", 500, 25), ingest_env)
+    assert v.status == "pass" and pv(v) == {("Fees.Horde.cut", 0.05)}
+
+
+def test_faction_sales_that_disagree_need_you(ingest_env):
+    recs = sale("Copper Bar", 10000, 500) + sale("Linen Cloth", 10000, 1000, t=2000, item=2589)
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "needs you"
+    assert not any(p.startswith("Fees") for p, _ in pv(v))
+    assert "Horde AH sales disagree" in v.note and "edit tools/hand_data.json fees.Horde.cut" in v.note
+
+
+def test_foreign_build_sale_is_not_judged(ingest_env):
+    recs = [dict(r, build="1.60.1.99999") for r in horde()]
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "open" and v.edits == []

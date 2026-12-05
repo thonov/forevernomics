@@ -63,9 +63,10 @@ def test_rows_in_order_with_actions():
     assert m1.MD_PARENTS == {"9": ("9.3", "9.7", "9.11")}
 
 
-def test_task6_rows_are_stubs(ingest_env):
+def test_task6_rows_open_without_records(ingest_env):
     for rid in ("9.3", "9.7", "9.11", "9a-a", "9a-b"):
-        assert judge(rid, [], ingest_env) == Verdict("open", "not judged yet")
+        v = judge(rid, [], ingest_env)
+        assert v.status == "open" and v.edits == [] and v.note != "not judged yet", rid
 
 
 def test_watch_lists_ids(ingest_env):

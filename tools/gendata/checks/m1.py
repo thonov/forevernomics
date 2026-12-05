@@ -10,10 +10,12 @@ import re
 from collections import Counter
 from typing import Any
 
+from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, ReceiptBuy, ReceiptUse, TurnIn, Writ,
+                                    classify, window)
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
-from gendata.ingest.model import Action, Choice, Question, Row, Verdict, as_list
+from gendata.ingest.model import Action, Choice, Question, Row, Verdict, as_list, combine
 from gendata.model import GenError
 
 ORE_CRATE = 248697
@@ -24,11 +26,15 @@ FACTION_WRITS = (264136, 264139, 264156, 264159)
 SEALED = range(248765, 248780)
 POUCHES = (284584, 284585, 284586)
 RECEIPT, CONTAINER, LABEL = 262902, 262917, 280179
+# [U] docs/research/favor-system.md, receipt section: the quest that turns in the Notarized Shipping Container
+CONTAINER_QUEST = 93862
 FAVOR = 3402
 FACTION_IDS = {"Alliance": 2586, "Horde": 2587}
 FACTION_NAMES = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}
 DIPLOMAT = 1225485
 REACTIONS = {4: "Neutral", 5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
+BLUE_SEALED = range(248775, 248780)
+TIERS = ("Journeyman", "Expert", "Artisan")
 
 MD_PARENTS = {"9": ("9.3", "9.7", "9.11")}
 
@@ -456,8 +462,513 @@ def _names(ctx: Context) -> Verdict:
                                 f"a Favor currency and {FACTION_NAMES.get(own, 'a known faction')}", carried=carried)
 
 
-def _stub(ctx: Context) -> Verdict:
-    return Verdict("open", "not judged yet")
+# -- measured rows: change attribution (9.7, 9.11, 9a-a, 9a-b) -----------------------------------------------
+
+def ids(ctx: Context) -> Ids:
+    """The item, quest and faction IDs `classify` needs, from the data tables and the constants above."""
+    crates = ctx.tables.get("Crates", {})
+    writs = ctx.tables.get("Writs", {})
+    rewards = ctx.tables.get("Rewards", {})
+    options: dict[int, frozenset[tuple[int, int]]] = {}
+    for cid, c in crates.items():
+        try:
+            opts = as_list(c.get("options")) if isinstance(c, dict) else []
+        except GenError:
+            opts = []
+        options[cid] = frozenset((o["item"], o["qty"]) for o in opts
+                                 if isinstance(o, dict) and _int(o.get("item")) and _int(o.get("qty")))
+    pouches = set(POUCHES) | {v["pouchItem"] for v in rewards.values()
+                              if isinstance(v, dict) and _int(v.get("pouchItem"))}
+    return Ids(
+        crates=frozenset(crates), sealed=frozenset(SEALED), pouches=frozenset(pouches),
+        writs=frozenset(writs) | frozenset(FACTION_WRITS), crate_options=options,
+        writ_items={w: (e["item"], e["qty"]) for w, e in writs.items()
+                    if isinstance(e, dict) and _int(e.get("item")) and _int(e.get("qty"))},
+        writ_quests={e["quest"]: w for w, e in writs.items() if isinstance(e, dict) and _int(e.get("quest"))},
+        receipt=RECEIPT, container=CONTAINER, container_quest=CONTAINER_QUEST, faction_ids=dict(FACTION_IDS))
+
+
+def _events(ctx: Context) -> tuple[Ids, list[tuple[dict, Any]]]:
+    i = ids(ctx)
+    return i, [(r, classify(r, i)) for r in ctx.of("change")]   # ctx.of keeps (t, key) order
+
+
+def _window_line(rec: dict, ev: Any, i: Ids) -> str:
+    w = window(rec, i)
+    parts = [ev.reason] if isinstance(ev, Mixed) else []
+    parts.append("items " + (", ".join(f"{k}:{w.items[k]}" for k in sorted(w.items)) or "none"))
+    if w.quests:
+        parts.append("quests " + ", ".join(str(q) for q in w.quests))
+    return f"{rec['t']}: " + "; ".join(parts)
+
+
+def _mixed_rows(rec: dict, i: Ids) -> set[str]:
+    """The rows a Mixed window is unattributed on: by the measured items it touches."""
+    rows = set()
+    for item, d in window(rec, i).items.items():
+        if item in i.pouches:
+            rows.add("9a-a" if d > 0 else "9.11")
+        elif item in i.sealed:
+            rows.add("9.7")
+        elif item in (i.receipt, i.container):
+            rows.add("9a-b")
+    return rows or {"9a-a"}   # a writ that does not match its quest, with no measured item
+
+
+def _unexplained(row_id: str, events: list, i: Ids) -> tuple[list[str], bool]:
+    """Window lines for a row's note, and whether one of them is a Mixed window (the row is then unattributed)."""
+    lines, mixed = [], False
+    for rec, ev in events:
+        if isinstance(ev, Mixed) and row_id in _mixed_rows(rec, i):
+            lines.append(_window_line(rec, ev, i))
+            mixed = True
+        elif isinstance(ev, Other) and row_id == "9.7":
+            w = window(rec, i)
+            if w.favor > 0 and not w.merchant and LABEL not in w.items:
+                lines.append(_window_line(rec, ev, i))
+    return lines, mixed
+
+
+def _join(xs) -> str:
+    return ", ".join(str(x) for x in xs)
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _crate_favor(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    crates = ctx.tables.get("Crates", {})
+    learned: dict[int, list[tuple]] = {}
+    for _, ev in events:
+        if isinstance(ev, Fill):
+            c = crates.get(ev.crate) or {}
+            g = (c.get("tier"), c.get("quality"))
+            if g not in learned.setdefault(ev.sealed, []):
+                learned[ev.sealed].append(g)
+    turnins = [(r, ev) for r, ev in events if isinstance(ev, TurnIn)]
+    findings = [f"sealed {ev.sealed} turned in for {ev.favor} Favor (t={r['t']})" for r, ev in turnins
+                if ev.sealed in BLUE_SEALED or ev.sealed not in learned]
+    lines, mixed = _unexplained("9.7", events, i)
+    statuses: list[str] = ["unattributed"] if mixed else []
+    notes: list[str] = []
+    edits: list = []
+    conflicts = sorted(s for s, gs in learned.items() if len(gs) > 1)
+    if conflicts:
+        for s in conflicts:
+            groups = " and ".join(f"{t} {q}" for t, q in learned[s])
+            notes.append(f"sealed {s} filled from crates of {groups}; check in game")
+        return Verdict("needs you", "; ".join(notes + lines), findings=findings)
+    samples: dict[tuple, list[TurnIn]] = {}
+    for _, ev in turnins:
+        if ev.sealed not in learned:
+            statuses.append("unattributed")
+            text = f"sealed {ev.sealed} was never seen being filled"
+            if text not in notes:
+                notes.append(text)
+        else:
+            samples.setdefault(learned[ev.sealed][0], []).append(ev)
+    bases: dict[tuple, int] = {}
+    for g, evs in samples.items():
+        vals = [e.favor for e in evs]
+        prefix = f"{g[0]} {g[1]}: " if len(samples) > 1 else ""
+        count = Counter(vals)
+        base = next((v for v in sorted(count) if count[v] >= 2 and all(x in (v, 2 * v) for x in vals)), None)
+        group_crates = sorted(cid for cid, c in crates.items()
+                              if isinstance(c, dict) and (c.get("tier"), c.get("quality")) == g)
+        m = min(vals)
+        if base is not None:
+            bases[g] = base
+            n = count[base]
+            sealed = "/".join(str(s) for s in sorted({e.sealed for e in evs}))
+            edits += [Measured(f"Crates.{cid}.favor", base,
+                               f"measured in game {b}: {n} turn-ins of sealed {sealed} agree ({base} Favor)")
+                      for cid in group_crates]
+            statuses.append("pass")
+            notes.append(f"{prefix}{base} Favor ({_plural(len(vals), 'turn-in')})")
+        elif all(x in (m, 2 * m) for x in vals):
+            statuses.append("open")
+            notes.append(f"{prefix}{_plural(len(vals), 'turn-in')} ({_join(vals)}): need 2 that agree")
+        else:
+            statuses.append("needs you")
+            ids_ = "/".join(str(c) for c in group_crates) or "?"
+            notes.append(f"{prefix}turn-ins disagree ({_join(vals)}); check in game, then edit Data/Overrides.lua "
+                         f'["Crates.{ids_}.favor"] value')
+    ratios = [ev.money // bases[learned[ev.sealed][0]] for _, ev in turnins
+              if ev.sealed in learned and learned[ev.sealed][0] in bases
+              and ev.favor == bases[learned[ev.sealed][0]] and ev.money > 0
+              and ev.money % bases[learned[ev.sealed][0]] == 0]
+    if len(set(ratios)) > 1:
+        statuses.append("needs you")
+        notes.append(f"silver per Favor disagrees ({_join(ratios)}); check in game, then edit "
+                     "tools/hand_data.json rewards.silver.perFavor")
+    elif len(ratios) >= 2:
+        r = ratios[0]
+        edits.append(Measured("Rewards.silver.perFavor", r,
+                              f"measured in game {b}: {len(ratios)} turn-ins at {r} copper per Favor"))
+        notes.append(f"{r} copper per Favor")
+    elif ratios:
+        notes.append(f"1 turn-in at {ratios[0]} copper per Favor: need 2 that agree")
+    if not statuses:
+        notes.insert(0, "no sealed crate turned in yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   findings=findings)
+
+
+def _writ_pouches(ctx: Context, events: list) -> tuple[dict[str, dict[int, int]], list[str]]:
+    """Per tier, the pouch IDs writ turn-ins gave (pouch -> first writ), and the writs with no tier."""
+    writs = ctx.tables.get("Writs", {})
+    per_tier: dict[str, dict[int, int]] = {}
+    untiered: list[str] = []
+    for _, ev in events:
+        if isinstance(ev, Writ):
+            tier = (writs.get(ev.writ) or {}).get("tier")
+            if tier in TIERS:
+                per_tier.setdefault(tier, {}).setdefault(ev.pouch, ev.writ)
+            else:
+                text = f"writ {ev.writ} has no tier in Data/Writs.lua"
+                if text not in untiered:
+                    untiered.append(text)
+    return per_tier, untiered
+
+
+def _pouch_ids(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    per_tier, untiered = _writ_pouches(ctx, events)
+    lines, mixed = _unexplained("9a-a", events, i)
+    statuses: list[str] = ["unattributed"] * bool(untiered or mixed)
+    notes, edits, evidence = list(untiered), [], []
+    for r, ev in events:
+        if isinstance(ev, Writ):
+            evidence.append(f"{r['t']}: writ {ev.writ} gave pouch {ev.pouch}, {ev.rep} rep")
+    for tier in TIERS:
+        if tier not in per_tier:
+            continue
+        pouches = per_tier[tier]
+        if len(pouches) > 1:
+            statuses.append("needs you")
+            notes.append(f"{tier} writs gave pouches {_join(sorted(pouches))}; check in game, then edit "
+                         f"tools/hand_data.json rewards.{tier}.pouchItem")
+            continue
+        (pouch, writ), = pouches.items()
+        statuses.append("pass")
+        notes.append(f"{tier} pouch {pouch}")
+        edits.append(Measured(f"Rewards.{tier}.pouchItem", pouch, f"measured in game {b}: writ {writ} gave pouch {pouch}"))
+    if not statuses:
+        notes.insert(0, "no writ turned in yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   evidence=evidence)
+
+
+def _pouch_value(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    per_tier, _ = _writ_pouches(ctx, events)
+    tiers_of: dict[int, set[str]] = {}
+    for tier, pouches in per_tier.items():
+        if len(pouches) == 1:   # a tier whose writs gave two pouch IDs maps neither (row 9a-a needs you)
+            tiers_of.setdefault(next(iter(pouches)), set()).add(tier)
+    for tier in TIERS:
+        path = f"Rewards.{tier}.pouchItem"
+        p = current(ctx, path)
+        if ctx.label(path) == "C" and _int(p):
+            tiers_of.setdefault(p, set()).add(tier)
+    lines, mixed = _unexplained("9.11", events, i)
+    statuses: list[str] = ["unattributed"] if mixed else []
+    notes, edits = [], []
+    openings: dict[str, list[int]] = {}
+    for _, ev in events:
+        if not isinstance(ev, Pouch):
+            continue
+        tiers = tiers_of.get(ev.item, set())
+        if len(tiers) != 1:
+            statuses.append("unattributed")
+            text = (f"pouch {ev.item} has no tier: turn in a writ that gives it (row 9a-a)" if not tiers
+                    else f"pouch {ev.item} is given by writs of several tiers ({_join(sorted(tiers))})")
+            if text not in notes:
+                notes.append(text)
+            continue
+        openings.setdefault(next(iter(tiers)), []).append(ev.money)
+    for tier in TIERS:
+        vals = openings.get(tier)
+        if not vals:
+            continue
+        n = len(vals)
+        if n == 1:
+            statuses.append("open")
+            notes.append(f"{tier}: 1 opening ({vals[0]}): need 2 or more")
+            continue
+        lo, hi = min(vals), max(vals)
+        if lo == hi:
+            v, conf, reason = lo, "C", f"measured in game {b}: {n} openings, all {lo}"
+        else:
+            v, conf = round(sum(vals) / n), "L"
+            reason = f"measured in game {b}: mean of {n} openings, range {lo}-{hi}"
+        statuses.append("pass")
+        notes.append(f"{tier}: {v} copper ({n} openings)")
+        edits.append(Measured(f"Rewards.{tier}.pouchCopper", v, reason, conf))
+    if not statuses:
+        notes.insert(0, "no Coin Pouch opened yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits)
+
+
+_MIN_STANDING = "M1 follow-up: receipt minStanding (buying above Friendly cannot prove the minimum)"
+
+
+def _receipt(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    lines, mixed = _unexplained("9a-b", events, i)
+    statuses: list[str] = ["unattributed"] if mixed else []
+    notes, edits, evidence = [], [], []
+    costs: list[int] = []
+    reps: list[int] = []
+    for r, ev in events:
+        t = r["t"]
+        if isinstance(ev, ReceiptBuy):
+            at = REACTIONS.get(ev.reaction, "an unknown standing") if ev.reaction is not None else "an unknown standing"
+            evidence.append(f"{t}: {ev.qty} for {-ev.favor} Favor, bought at {at}")
+            if ev.favor % ev.qty != 0:
+                statuses.append("unattributed")
+                notes.append(f"{t}: {ev.qty} receipts for {-ev.favor} Favor is no whole price")
+            else:
+                costs.append(-ev.favor // ev.qty)
+        elif isinstance(ev, ReceiptUse):
+            evidence.append(f"{t}: receipt used on an empty crate")
+        elif isinstance(ev, Container):
+            evidence.append(f"{t}: container turned in, {ev.rep} rep" + (", Diplomat known" if ev.diplomat else ""))
+            if ev.diplomat:
+                statuses.append("unattributed")
+                text = "container rep: Diplomat adds an unknown bonus"
+                if text not in notes:
+                    notes.append(text)
+            else:
+                reps.append(ev.rep)
+    if len(set(costs)) > 1:
+        statuses.append("needs you")
+        notes.append(f"receipt costs disagree ({_join(sorted(set(costs)))}); check in game, then edit "
+                     'Data/Overrides.lua ["Rewards.receipt.favor"] value')
+    elif costs:
+        c = costs[0]
+        statuses.append("pass")
+        notes.append(f"receipt {c} Favor")
+        edits += [Measured("Rewards.receipt.favor", c, f"measured in game {b}: {_plural(len(costs), 'purchase')} "
+                                                       f"at {c} Favor"),
+                  Measured("Rewards.receipt.item", RECEIPT, f"measured in game {b}: bought item {RECEIPT}")]
+    if len(set(reps)) > 1:
+        statuses.append("needs you")
+        notes.append(f"receipt rep disagrees ({_join(sorted(set(reps)))}); check in game, then edit "
+                     'Data/Overrides.lua ["Rewards.receipt.rep"] value')
+    elif reps:
+        statuses.append("pass")
+        notes.append(f"container +{reps[0]} rep")
+        edits.append(Measured("Rewards.receipt.rep", reps[0],
+                              f"measured in game {b}: {_plural(len(reps), 'container')} gave {reps[0]} rep"))
+    if not statuses:
+        notes.insert(0, "no receipt bought or container turned in yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   evidence=evidence, carried=[_MIN_STANDING])
+
+
+# -- 9.3 AH cut ----------------------------------------------------------------------------------------------
+
+class _Sale:
+    def __init__(self, name: str, buyout: int, cons: int, map_: int | None, sub: str | None, faction: str,
+                 house: str):
+        self.name, self.buyout, self.cons, self.map, self.sub = name, buyout, cons, map_, sub
+        self.faction, self.house = faction, house
+        self.status: str | None = None
+        self.rate: float | None = None
+
+    def matches(self, x: Any) -> bool:
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and abs(self.cons - self.buyout * x) < 1
+
+    def whole(self) -> float | None:
+        r = round(self.cons / self.buyout, 2)
+        return r if self.matches(r) else None
+
+    def where(self) -> str:
+        return f"{'?' if self.map is None else self.map} / {self.sub or '?'}"
+
+
+def _same(a: Any, b: Any) -> bool:
+    return isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) < 1e-9
+
+
+def _rate(ctx: Context, sales: list[_Sale], house: str, disagree: str, note) -> float | None:
+    """Rate one house's sales (Task 6 9.3 steps 3-4): the kept rate, or None. Sets each sale's status."""
+    large = [s for s in sales if s.buyout >= 1000]
+    small = [s for s in sales if s.buyout < 1000]
+    rated = []
+    for s in large:
+        r = s.whole()
+        if r is None:
+            s.status = "needs you"
+            note(f"cut not a whole percent: consignment {s.cons} of buyout {s.buyout}; check in game, then edit "
+                 f"tools/hand_data.json fees.{house}.cut")
+        else:
+            s.rate = r
+            rated.append(s)
+    rates = sorted({s.rate for s in rated})
+    rate = None
+    if len(rates) > 1:
+        for s in rated:
+            s.status, s.rate = "needs you", None
+        note(f"{disagree} ({_join(rates)}); check in game, then edit tools/hand_data.json fees.{house}.cut")
+    elif rates:
+        rate = rates[0]
+        for s in rated:
+            s.status = "pass"
+    else:
+        cur = current(ctx, f"Fees.{house}.cut")
+        if any(s.matches(cur) for s in small):
+            rate = cur
+    for s in small:
+        if rate is not None and s.matches(rate):
+            s.status, s.rate = "pass", rate
+        else:
+            s.status = "unattributed"
+            note("sell for 10s or more")
+    return rate
+
+
+def _row_final_key(ctx: Context, row_id: str, row_map: int, row_subzone: str) -> int | None:
+    if not ah_groups(ctx, row_map, row_subzone):
+        return row_map
+    return final_key(ctx, row_id)
+
+
+def _settled(ctx: Context, map_: int, sub: str | None) -> bool:
+    """A listing's map is settled: its row 5a-5c keeps or rekeys to this map in the same run, or it is a
+    non-NEUTRAL_AH ahZones key."""
+    zones = ctx.hand["ahZones"]["data"]
+    for row_id, row_map, row_subzone in NEUTRAL_AH:
+        fk = _row_final_key(ctx, row_id, row_map, row_subzone)
+        if map_ == row_map or (fk is not None and map_ == fk) or sub == row_subzone:
+            return fk == map_ and (fk != row_map or str(row_map) in zones)
+    return (sub not in {s for _, _, s in NEUTRAL_AH} and map_ not in {m for _, m, _ in NEUTRAL_AH}
+            and str(map_) in zones)
+
+
+def _ah_cut(ctx: Context) -> Verdict:
+    b = ctx.build
+    notes: list[str] = []
+    evidence: list[str] = []
+    statuses: list[str] = []
+    sales: list[_Sale] = []
+
+    def note(text: str) -> None:
+        if text not in notes:
+            notes.append(text)
+
+    listings: list[dict] = []
+    seen_invoice = False
+    for r in ctx.of("listing", "invoice"):   # (t, key) order: "earlier" is earlier in this list
+        d = r["data"]
+        if r["kind"] == "listing":
+            listings.append(r)
+            continue
+        if d.get("invoiceType") != "seller":
+            continue
+        seen_invoice = True
+        name, buyout, cons = d.get("itemName"), d.get("buyout"), d.get("consignment")
+        sender = d.get("sender") or "?"
+        if not (isinstance(name, str) and _int(buyout) and _int(cons) and buyout > 0):
+            statuses.append("unattributed")
+            note(f"invoice {name} at {r['t']}: no item name, buyout or cut")
+            continue
+        count = d["count"] if _int(d.get("count")) else 1
+
+        def same_price(ld: dict) -> bool:
+            return ((_int(ld.get("unitPrice")) and buyout == ld["unitPrice"] * count)
+                    or (_int(ld.get("buyout")) and buyout == ld["buyout"]))
+        cands = [x for x in listings if x["data"].get("name") == name and same_price(x["data"])]
+        if not cands:
+            evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map ? / ?")
+            statuses.append("unattributed")
+            note(f"{name} sold for {buyout}: no matching listing")
+            continue
+        lst = cands[-1]
+        ld = lst["data"]
+        map_ = ld.get("map") if _int(ld.get("map")) else None
+        sub = ld.get("subZone") if isinstance(ld.get("subZone"), str) and ld.get("subZone") else None
+        evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map "
+                        f"{'?' if map_ is None else map_} / {sub or '?'}")
+        if len({str(x["data"].get("map")) for x in cands}) > 1:
+            statuses.append("unattributed")
+            note(f"{name} sold for {buyout}: listed at two maps")
+            continue
+        faction = lst.get("faction")
+        if faction not in _OTHER or r.get("faction") != faction:
+            statuses.append("unattributed")
+            note(f"{name} sold for {buyout}: invoice and listing factions differ")
+            continue
+        house = "Neutral" if is_neutral(ctx, map_, sub) else faction
+        sales.append(_Sale(name, buyout, cons, map_, sub, faction, house))
+    if not seen_invoice:
+        return Verdict("open", "no AH sale mailed yet")
+
+    # pass 1: faction sales give each faction's candidate rate
+    cand: dict[str, float | None] = {}
+    for f in sorted(_OTHER):
+        fs = [s for s in sales if s.house == f]
+        if fs:
+            cand[f] = _rate(ctx, fs, f, f"{f} AH sales disagree", note)
+
+    # pass 2: neutral sales, each against its listing faction's candidate
+    pool = []
+    for s in (s for s in sales if s.house == "Neutral"):
+        rf = cand.get(s.faction)
+        if rf is None:
+            s.status = "unattributed"
+            note(f"sell one item at the {s.faction} AH too: a neutral house is only told apart from a measured "
+                 "faction cut")
+        elif s.matches(rf):
+            s.status = "needs you"
+            note(f"sale at map {s.where()} took the {s.faction} cut {rf}: not a neutral house?; check in game, "
+                 "then edit tools/hand_data.json ahZones")
+        else:
+            pool.append(s)
+    rn = _rate(ctx, pool, "Neutral", "neutral AH sales disagree", note) if pool else None
+    summary: list[str] = []
+    edits: list = []
+    house_edits: dict[str, Measured] = {}
+    if rn is not None:
+        rated_n = [s for s in pool if s.status == "pass"]
+        summary.append(f"Neutral cut {rn} ({_plural(len(rated_n), 'sale')})")
+        edits.append(Measured("Fees.Neutral.cut", rn, f"measured in game {b}: {len(rated_n)} sales at neutral houses"))
+        for s in rated_n:
+            if s.map is not None and _settled(ctx, s.map, s.sub):
+                path = f"AHZones.{s.map}.house"
+                if path not in house_edits:
+                    house_edits[path] = Measured(path, "Neutral", f"measured in game {b}: sale at map {s.map} took "
+                                                                  f"{rn}, the {s.faction} AH took {cand[s.faction]}")
+            else:
+                note(f"no house edit for the sale at map {s.where()}: its AH location is not settled (rows 5a-5c); "
+                     "check in game, then edit tools/hand_data.json ahZones")
+
+    # neutral check: a faction candidate equal to the Neutral cut is dropped
+    n_cut = rn if rn is not None else current(ctx, "Fees.Neutral.cut")
+    faction_edits = []
+    for f, rf in cand.items():
+        if rf is None:
+            continue
+        rated = [s for s in sales if s.house == f and s.status == "pass"]
+        if _same(rf, n_cut):
+            for s in rated:
+                s.status = "needs you"
+            note(f"sales at the {f} AH show the Neutral cut {rf}: an unknown neutral house?; check in game, then "
+                 "edit tools/hand_data.json ahZones")
+            continue
+        summary.insert(len(faction_edits), f"{f} cut {rf} ({_plural(len(rated), 'sale')})")
+        faction_edits.append(Measured(f"Fees.{f}.cut", rf, f"measured in game {b}: {len(rated)} sales at the {f} AH"))
+    edits = faction_edits + edits + list(house_edits.values())
+    statuses += [s.status or "unattributed" for s in sales]
+    carried = [f"M1 follow-up: {_OTHER[f]} AH cut (one character)" for f in sorted({s.faction for s in sales})]
+    return Verdict(combine(statuses), "; ".join(summary + notes), edits=edits, evidence=evidence, carried=carried)
 
 
 def _signoff(ctx: Context) -> Verdict:
@@ -489,15 +1000,15 @@ ROWS: tuple[Row, ...] = (
     Row("7", "Recipes", "Open each profession window", "D", _PASSIVE, _recipes),
     Row("8", "Leaded Vial", "Open a vendor that sells Leaded Vial (3372)", "D", _PASSIVE, _vial),
     Row("9.3", "AH cut", "List one item for 10s or more at your faction's AH and at each neutral house you reach; "
-                         "open the mailbox when they sell", "E", _PASSIVE, _stub),
+                         "open the mailbox when they sell", "E", _PASSIVE, _ah_cut),
     Row("9.7", "Crate Favor", "Fill crates and turn them in, one at a time, at least 3 seconds apart; two of each "
-                              "tier and colour", "E", _PASSIVE, _stub),
+                              "tier and colour", "E", _PASSIVE, _crate_favor),
     Row("9.11", "Coin Pouch value", "Open Coin Pouches one at a time, at least 3 seconds apart (two or more per "
-                                    "tier)", "E", _PASSIVE, _stub),
+                                    "tier)", "E", _PASSIVE, _pouch_value),
     Row("9a-a", "Pouch IDs", "Turn in writs (each gives a pouch), one at a time, at least 3 seconds apart", "E",
-        _PASSIVE, _stub),
+        _PASSIVE, _pouch_ids),
     Row("9a-b", "Receipt", "Buy receipt 262902, use it on an empty crate, turn in the container; at least 3 seconds "
-                           "between steps", "E", _PASSIVE, _stub),
+                           "between steps", "E", _PASSIVE, _receipt),
     Row("9a-c", "First crate", "Not possible on this character", "E", _PASSIVE, _first_crate),
     Row("9a-d", "Names", "Press Read", "E",
         Action("read", reads=(("currency", FAVOR), ("faction", 2586), ("faction", 2587))), _names),

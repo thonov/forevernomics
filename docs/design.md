@@ -345,7 +345,7 @@ Values that are uncertain or may change (Blizzard said on 2026-11-19 it is "taki
 | M3 | Valuation + Buy tab | totalCost (buy or craft, shared reagents, vendor), vendor provider, known-recipe recording; crate, writ, Sealed Writ and Receipt rankings |
 | M4 | Sell, shopping list, alerts | Sell tab, shopping list with both purchase flows, deal alerts, pin from the AH tab |
 | M5 | Window, tooltips, settings, providers | standalone window, tooltips, Settings, Auctionator and TSM providers with precedence |
-| M6 | 1.0 | turn-in corrections, polish, packaging (CurseForge, Wago) |
+| M6 | 1.0 | turn-in corrections, polish, packaging (CurseForge, Wago; the package excludes `dev/` (the developer helper addon) and `tools/`) |
 
 ---
 

@@ -1,0 +1,113 @@
+# Developer watcher for the M1 in-game checklist: installs the junctions and
+# re-runs `gen_data.py ingest` whenever the game saves its SavedVariables.
+# Runs on Windows PowerShell 5.1 and PowerShell 7.
+param(
+    [string]$Game,
+    [switch]$Once,
+    [switch]$Install,
+    [string]$Python = 'py'
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+$SettingsFile = Join-Path $Root 'tools\.local\devwatch.json'
+
+function Fail([string]$msg) {
+    [Console]::Error.WriteLine($msg)
+    exit 2
+}
+
+if ($Game) {
+    $dir = Split-Path -Parent $SettingsFile
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    $json = ConvertTo-Json @{ game = $Game }
+    [IO.File]::WriteAllText($SettingsFile, $json + "`n", (New-Object Text.UTF8Encoding($false)))
+} elseif (Test-Path -LiteralPath $SettingsFile) {
+    $saved = Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json
+    $Game = $saved.game
+}
+if (-not $Game) { Fail 'devwatch: give -Game "<Forever client folder>" once' }
+
+$Wtf = Join-Path $Game 'WTF'
+$AddOns = Join-Path $Game 'Interface\AddOns'
+if (-not (Test-Path -LiteralPath $Wtf)) { Fail "devwatch: no WTF folder in $Game" }
+if (-not (Test-Path -LiteralPath $AddOns)) { Fail "devwatch: no Interface\AddOns folder in $Game" }
+
+if ($Install) {
+    $links = @(
+        @{ Link = (Join-Path $AddOns 'Forevernomics'); Target = $Root },
+        @{ Link = (Join-Path $AddOns '!ForevernomicsDev'); Target = (Join-Path $Root 'dev\!ForevernomicsDev') }
+    )
+    $bad = $false
+    foreach ($l in $links) {
+        if (Test-Path -LiteralPath $l.Link) {
+            $item = Get-Item -LiteralPath $l.Link -Force
+            $tgt = $null
+            if ($item.LinkType -eq 'Junction' -and $item.Target) { $tgt = @($item.Target)[0] }
+            if ($tgt -and ($tgt.TrimEnd('\') -ieq $l.Target.TrimEnd('\'))) {
+                Write-Host "ok: $($l.Link) -> $($l.Target)"
+            } else {
+                [Console]::Error.WriteLine("devwatch: $($l.Link) exists and is not a junction to $($l.Target); nothing changed")
+                $bad = $true
+            }
+        }
+    }
+    if ($bad) { exit 2 }
+    foreach ($l in $links) {
+        if (-not (Test-Path -LiteralPath $l.Link)) {
+            $answer = Read-Host "Create junction $($l.Link) -> $($l.Target)? [y/N]"
+            if ($answer -eq 'y') {
+                New-Item -ItemType Junction -Path $l.Link -Target $l.Target | Out-Null
+                Write-Host "created $($l.Link)"
+            }
+        }
+    }
+    exit 0
+}
+
+function Invoke-Ingest {
+    Push-Location $Root
+    try {
+        & $Python (Join-Path $Root 'tools\gen_data.py') ingest --wtf $Wtf --milestone m1 | Out-Host
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    if ($code -eq 3) {
+        [Console]::Beep(880, 300)
+        [Console]::Beep(880, 300)
+    } elseif ($code -eq 1) {
+        [Console]::Beep(440, 500)
+    }
+    return $code
+}
+
+function Get-Newest {
+    $newest = [DateTime]::MinValue
+    $acc = Join-Path $Wtf 'Account'
+    if (Test-Path -LiteralPath $acc) {
+        $files = Get-ChildItem -LiteralPath $acc -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -eq 'Forevernomics.lua' -or $_.Name -eq '!ForevernomicsDev.lua' } |
+            Where-Object { $_.Directory.Name -eq 'SavedVariables' }
+        foreach ($f in $files) {
+            if ($f.LastWriteTimeUtc -gt $newest) { $newest = $f.LastWriteTimeUtc }
+        }
+    }
+    return $newest
+}
+
+$lastSeen = Get-Newest
+$code = Invoke-Ingest
+if ($Once) { exit $code }
+
+Write-Host "devwatch: watching $Wtf (Ctrl+C stops)"
+while ($true) {
+    Start-Sleep -Seconds 1
+    $newest = Get-Newest
+    if ($newest -gt $lastSeen) {
+        if (((Get-Date).ToUniversalTime() - $newest).TotalSeconds -ge 2) {
+            $lastSeen = $newest
+            $code = Invoke-Ingest
+        }
+    }
+}

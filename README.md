@@ -41,6 +41,25 @@ Before `fetch` of a new wago build, re-check that https://wago.tools/robots.txt 
 
 For the toolchain setup, see [the M0 plan](docs/superpowers/plans/2026-11-30-m0-skeleton.md).
 
+## Developer checklist tools (gaming PC)
+
+One-time setup:
+
+```powershell
+# install git and Python 3.13, then clone the repo
+git checkout feature/m1-data
+py tools\gen_data.py fetch
+tools\devwatch.ps1 -Install -Game "<Forever client>"
+```
+
+`-Install` asks before it creates each junction (`Interface\AddOns\Forevernomics` and `Interface\AddOns\!ForevernomicsDev`) and remembers the game folder in `tools\.local\devwatch.json`.
+
+Session loop: start `tools\devwatch.ps1`, then in the game run `/fnd` and work through the checklist, and `/reload` to save. The watcher notices the new SavedVariables, runs `py tools\gen_data.py ingest`, prints the report and beeps (twice when something needs you, once low on an error). Use `-Once` to run ingest a single time.
+
+To undo an edit ingest made, revert it and delete its entry (the data path, or `hand:<section>.<key>`) from `tools\.cache\devwatch\applied.json`; otherwise the next run keeps reporting it as done.
+
+The helper is a developer tool; it is never packaged for players.
+
 ## Design
 
 See [`docs/design.md`](docs/design.md).

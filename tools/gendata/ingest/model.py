@@ -68,6 +68,11 @@ def combine(statuses: Iterable[Status]) -> Status:
     return "open"
 
 
+def _int(v: Any) -> bool:
+    """An int that is not a bool."""
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def as_list(v: Any) -> list:
     """A Lua list as saved by the game: [] for nil/{}, a list as is, a dict keyed 1..n as its values."""
     if v is None or v == {}:

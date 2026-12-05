@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from gendata.model import GenError
 
-from .model import as_list
+from .model import _int, as_list
 
 
 @dataclass(frozen=True)
@@ -86,10 +86,6 @@ class Ids:
     faction_ids: dict[str, int] = field(default_factory=dict)
 
 
-def _int(v) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool)
-
-
 def _num(v) -> int:
     return v if _int(v) else 0
 
@@ -110,7 +106,8 @@ class Window:
 def window(rec: dict, ids: Ids) -> Window:
     data = rec.get("data") or {}
     items: dict[int, int] = {}
-    for k, v in (data.get("items") or {}).items():
+    raw = data.get("items")
+    for k, v in (raw if isinstance(raw, dict) else {}).items():
         try:
             key = int(k)
         except (TypeError, ValueError):
@@ -160,8 +157,6 @@ def _fill(w: Window, ids: Ids) -> Fill | None:
 
 
 def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
-    if w.favor:
-        return None
     qs = [q for q in w.quests if _int(q) and q in ids.writ_quests]
     if len(qs) == 1:
         q = qs[0]
@@ -169,8 +164,10 @@ def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
         for i in sorted(w.items):
             if i in ids.writs and i != wid:
                 return Mixed(f"writ {i} does not match quest {q}")
+        if w.favor:
+            return None
         allowed = {wid: -1}
-    elif not w.quests:
+    elif not w.quests:   # fallback (b): no favor condition
         writs = [i for i in w.items if i in ids.writs]
         if len(writs) != 1 or w.items[writs[0]] != -1:
             return None
@@ -199,7 +196,7 @@ def _mixed_reason(w: Window, ids: Ids) -> str | None:
     burst = max((abs(w.items[i]) for i, k in touched if k in ("sealed", "pouch")), default=0)
     reason = ", ".join(parts)
     if burst >= 2:
-        reason += f"; {burst} at once: space them at least 3 seconds apart"
+        reason += f", {burst} at once: space them at least 3 seconds apart"
     return reason
 
 

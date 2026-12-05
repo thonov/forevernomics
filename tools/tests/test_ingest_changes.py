@@ -38,6 +38,9 @@ def test_classify_more_cases(ingest_env):
     assert isinstance(classify(H(ch({"248690": -1, "248767": 1, "3357": -10})), ids), Mixed)
     # the writ fallback (no QUEST_TURNED_IN recorded)
     assert classify(H(ch({"264089": -1, "284585": 1, "10498": -1}, rep={"2587": 125})), ids) == Writ(264089, 284585, 125)
+    # the fallback has no favor condition; case (a) needs favor 0
+    assert classify(H(ch({"264089": -1, "284585": 1, "10498": -1}, rep={"2587": 125}, favor=5)), ids)         == Writ(264089, 284585, 125)
+    assert isinstance(classify(H(ch({"284585": 1}, rep={"2587": 125}, favor=5, quests=[94289])), ids), Mixed)
     # another writ moves in a writ window
     v = classify(H(ch({"284585": 1, "264011": -1}, rep={"2587": 125}, quests=[94289])), ids)
     assert v == Mixed("writ 264011 does not match quest 94289")
@@ -52,10 +55,18 @@ def test_classify_more_cases(ingest_env):
     assert classify(H(ch(favor=15)), ids) == Other()
 
 
+def test_items_that_are_not_a_table_count_as_none(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    for bad in ([], "x", 5):
+        assert classify(H(dict(ch(), items=bad)), ids) == Other()
+    assert classify(H(dict(ch(rep={"2587": 50}, quests=[93862]), items=[])), ids) == Container(50, False)
+
+
 def test_mixed_reason_names_items_and_bursts(ingest_env):
     ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
     v = classify(H(ch({"284585": -2}, money=15000)), ids)
     assert isinstance(v, Mixed)
+    assert v.reason == "pouch 284585 -2, 2 at once: space them at least 3 seconds apart"
     assert "pouch 284585 -2" in v.reason and "2 at once: space them at least 3 seconds apart" in v.reason
     v = classify(H(ch({"248767": -1, "262902": 1}, favor=-15)), ids)
     assert "sealed 248767 -1" in v.reason and "receipt 262902 +1" in v.reason and "at once" not in v.reason

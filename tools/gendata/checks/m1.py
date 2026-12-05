@@ -15,7 +15,7 @@ from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, R
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
-from gendata.ingest.model import Action, Choice, Question, Row, Verdict, as_list, combine
+from gendata.ingest.model import Action, Choice, Question, Row, Verdict, _int, as_list, combine
 from gendata.model import GenError
 
 ORE_CRATE = 248697
@@ -51,10 +51,6 @@ def _with_note(v: Verdict, text: str) -> None:
     if text in v.note:
         return
     v.note = f"{v.note}; {text}" if v.note else text
-
-
-def _int(v: Any) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool)
 
 
 # -- shared AH helpers ---------------------------------------------------------------------------------------
@@ -499,7 +495,7 @@ def _window_line(rec: dict, ev: Any, i: Ids) -> str:
     parts.append("items " + (", ".join(f"{k}:{w.items[k]}" for k in sorted(w.items)) or "none"))
     if w.quests:
         parts.append("quests " + ", ".join(str(q) for q in w.quests))
-    return f"{rec['t']}: " + "; ".join(parts)
+    return f"{rec['t']}: " + ", ".join(parts)
 
 
 def _mixed_rows(rec: dict, i: Ids) -> set[str]:
@@ -672,6 +668,8 @@ def _pouch_value(ctx: Context) -> Verdict:
         if len(pouches) == 1:   # a tier whose writs gave two pouch IDs maps neither (row 9a-a needs you)
             tiers_of.setdefault(next(iter(pouches)), set()).add(tier)
     for tier in TIERS:
+        if tier in per_tier:   # this run's writ observations decide the tier, not hand data
+            continue
         path = f"Rewards.{tier}.pouchItem"
         p = current(ctx, path)
         if ctx.label(path) == "C" and _int(p):
@@ -865,10 +863,13 @@ def _ah_cut(ctx: Context) -> Verdict:
             notes.append(text)
 
     listings: list[dict] = []
+    left: dict[str, int] = {}   # listing key -> units not yet sold
     seen_invoice = False
     for r in ctx.of("listing", "invoice"):   # (t, key) order: "earlier" is earlier in this list
         d = r["data"]
         if r["kind"] == "listing":
+            qty = d.get("qty")
+            left[r["key"]] = 1 if _int(d.get("buyout")) else (qty if _int(qty) and qty > 0 else 1)
             listings.append(r)
             continue
         if d.get("invoiceType") != "seller":
@@ -885,7 +886,8 @@ def _ah_cut(ctx: Context) -> Verdict:
         def same_price(ld: dict) -> bool:
             return ((_int(ld.get("unitPrice")) and buyout == ld["unitPrice"] * count)
                     or (_int(ld.get("buyout")) and buyout == ld["buyout"]))
-        cands = [x for x in listings if x["data"].get("name") == name and same_price(x["data"])]
+        cands = [x for x in listings if left[x["key"]] > 0 and x["data"].get("name") == name
+                 and same_price(x["data"])]
         if not cands:
             evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map ? / ?")
             statuses.append("unattributed")
@@ -893,6 +895,7 @@ def _ah_cut(ctx: Context) -> Verdict:
             continue
         lst = cands[-1]
         ld = lst["data"]
+        left[lst["key"]] = max(0, left[lst["key"]] - (1 if _int(ld.get("buyout")) else count))
         map_ = ld.get("map") if _int(ld.get("map")) else None
         sub = ld.get("subZone") if isinstance(ld.get("subZone"), str) and ld.get("subZone") else None
         evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map "

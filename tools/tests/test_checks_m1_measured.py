@@ -114,7 +114,7 @@ def test_mixed_and_other_windows_explained(ingest_env):
     v = judge("9.7", recs, ingest_env)
     assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}   # combine: pass outranks unattributed
     assert judge("9.7", recs[3:4], ingest_env).status == "unattributed"
-    assert "1030: sealed 248767 -1; items 2840:3, 248767:-1" in v.note
+    assert "1030: sealed 248767 -1, items 2840:3, 248767:-1" in v.note
     assert "1040: items none" in v.note
     # a rep-only window and a Shipping Label window are not reported
     v = judge("9.7", [change(t=1040, rep={"2587": 10}), change({"280179": -1}, t=1050, favor=50)], ingest_env)
@@ -135,7 +135,7 @@ def test_pouch_ids_measured_and_conflict(ingest_env):
 def test_mixed_pouch_gain_is_unattributed(ingest_env):
     v = judge("9a-a", [change({"284585": 1, "264011": -1}, t=900, rep={"2587": 125}, quests=[94289])], ingest_env)
     assert v.status == "unattributed" and v.edits == []
-    assert "900: writ 264011 does not match quest 94289; items 264011:-1, 284585:1; quests 94289" in v.note
+    assert "900: writ 264011 does not match quest 94289, items 264011:-1, 284585:1, quests 94289" in v.note
 
 
 # -- 9.11 ----------------------------------------------------------------------------------------------------
@@ -169,6 +169,28 @@ def test_pouch_tier_from_confirmed_hand_data(ingest_env):
     rewrite_hand(ingest_env, lambda d: d["confidence"]["data"].__setitem__("Rewards.Expert.pouchItem", "C"))
     v = judge("9.11", [pouch(7509, 1000), pouch(7509, 1010)], ingest_env)
     assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchCopper", 7509)}
+
+
+def test_writ_observation_overrides_the_hand_pouch_mapping(ingest_env):
+    def setup(pouch_item):
+        def fn(d):
+            d["rewards"]["data"]["Expert"]["pouchItem"] = pouch_item
+            d["confidence"]["data"]["Rewards.Expert.pouchItem"] = "C"
+        rewrite_hand(ingest_env, fn)
+
+    def recs():
+        return [writ(284586), pouch(7000, 1000), pouch(9000, 1010),
+                pouch(7000, 1020, item=284586), pouch(9000, 1030, item=284586)]
+    setup(284585)
+    v = judge("9.11", recs(), ingest_env)
+    assert v.status == "pass" and len(v.edits) == 1
+    (e,) = v.edits
+    assert (e.path, e.value, e.confidence) == ("Rewards.Expert.pouchCopper", 8000, "L")
+    assert "mean of 2 openings" in e.reason
+    assert "pouch 284585 has no tier" in v.note
+    setup(284586)   # as the 9a-a edit would write it
+    w = judge("9.11", recs(), ingest_env)
+    assert (w.status, w.note, w.edits) == (v.status, v.note, v.edits)
 
 
 def test_two_pouches_at_once_are_unattributed_with_reason(ingest_env):
@@ -367,6 +389,37 @@ def test_faction_sales_that_disagree_need_you(ingest_env):
     assert v.status == "needs you"
     assert not any(p.startswith("Fees") for p, _ in pv(v))
     assert "Horde AH sales disagree" in v.note and "edit tools/hand_data.json fees.Horde.cut" in v.note
+
+
+def test_sold_listing_is_used_up(ingest_env):
+    # the faction listing sells; the same name and price listed later at a neutral house sells too
+    recs = horde() + sale("Copper Bar", 10000, 1500, map=1434, sub="Booty Bay", t=2000, n=3)
+    v = judge("9.3", recs, ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15), ("AHZones.1434.house", "Neutral")}
+
+
+def test_two_open_listings_at_two_maps_are_unattributed(ingest_env):
+    lst1, inv = sale("Copper Bar", 10000, 500)
+    lst2, _ = sale("Copper Bar", 10000, 500, map=1434, sub="Booty Bay", t=1050, n=3)
+    v = judge("9.3", [lst1, lst2, inv], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "listed at two maps" in v.note
+
+
+def test_commodity_listing_sells_in_parts(ingest_env):
+    lst = record("listing", {"item": 2840, "name": "Copper Bar", "qty": 20, "unitPrice": 600, "map": 1454,
+                             "subZone": "Orgrimmar"}, t=1000)
+
+    def inv(count, t):
+        return record("invoice", {"invoiceType": "seller", "itemName": "Copper Bar", "buyout": 600 * count,
+                                  "bid": 0, "deposit": 0, "consignment": 30 * count, "count": count},
+                      t=t, n=t)
+    v = judge("9.3", [lst, inv(5, 1100), inv(15, 1200)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Fees.Horde.cut", 0.05)}
+    assert v.note.startswith("Horde cut 0.05 (2 sales)")
+    v = judge("9.3", [lst, inv(5, 1100), inv(15, 1200), inv(1, 1300)], ingest_env)   # the 21st unit: no listing
+    assert v.status == "pass" and "Copper Bar sold for 600: no matching listing" in v.note
 
 
 def test_foreign_build_sale_is_not_judged(ingest_env):

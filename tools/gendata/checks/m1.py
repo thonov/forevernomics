@@ -886,7 +886,9 @@ def _ah_cut(ctx: Context) -> Verdict:
         def same_price(ld: dict) -> bool:
             return ((_int(ld.get("unitPrice")) and buyout == ld["unitPrice"] * count)
                     or (_int(ld.get("buyout")) and buyout == ld["buyout"]))
-        cands = [x for x in listings if left[x["key"]] > 0 and x["data"].get("name") == name
+        def units(ld: dict) -> int:
+            return 1 if _int(ld.get("buyout")) else count
+        cands = [x for x in listings if left[x["key"]] >= units(x["data"]) > 0 and x["data"].get("name") == name
                  and same_price(x["data"])]
         if not cands:
             evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map ? / ?")
@@ -895,15 +897,16 @@ def _ah_cut(ctx: Context) -> Verdict:
             continue
         lst = cands[-1]
         ld = lst["data"]
-        left[lst["key"]] = max(0, left[lst["key"]] - (1 if _int(ld.get("buyout")) else count))
         map_ = ld.get("map") if _int(ld.get("map")) else None
         sub = ld.get("subZone") if isinstance(ld.get("subZone"), str) and ld.get("subZone") else None
         evidence.append(f"sold {name} for {buyout}, cut {cons}, sender {sender}, at map "
                         f"{'?' if map_ is None else map_} / {sub or '?'}")
         if len({str(x["data"].get("map")) for x in cands}) > 1:
+            # ambiguous: no listing is used up, so later sales of this name and price stay ambiguous too
             statuses.append("unattributed")
             note(f"{name} sold for {buyout}: listed at two maps")
             continue
+        left[lst["key"]] -= units(ld)   # attributed to one map: used up even if the factions then differ
         faction = lst.get("faction")
         if faction not in _OTHER or r.get("faction") != faction:
             statuses.append("unattributed")

@@ -407,6 +407,26 @@ def test_two_open_listings_at_two_maps_are_unattributed(ingest_env):
     assert "listed at two maps" in v.note
 
 
+def test_ambiguous_sales_use_no_listing(ingest_env):
+    lst_a, inv1 = sale("Copper Bar", 500, 25)
+    lst_b, inv2 = sale("Copper Bar", 500, 25, map=1434, sub="Booty Bay", t=1050, n=3)
+    inv1["t"], inv2["t"] = 2000, 2100
+    v = judge("9.3", [lst_a, lst_b, inv1, inv2], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert v.note == "Copper Bar sold for 500: listed at two maps"
+    assert len(v.evidence) == 2
+
+
+def test_count_above_the_listed_quantity_does_not_match(ingest_env):
+    lst = record("listing", {"item": 2840, "name": "Copper Bar", "qty": 5, "unitPrice": 600, "map": 1454,
+                             "subZone": "Orgrimmar"}, t=1000)
+    inv = record("invoice", {"invoiceType": "seller", "itemName": "Copper Bar", "buyout": 9000, "bid": 0,
+                             "deposit": 0, "consignment": 450, "count": 15}, t=1100, n=2)
+    v = judge("9.3", [lst, inv], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "Copper Bar sold for 9000: no matching listing" in v.note
+
+
 def test_commodity_listing_sells_in_parts(ingest_env):
     lst = record("listing", {"item": 2840, "name": "Copper Bar", "qty": 20, "unitPrice": 600, "map": 1454,
                              "subZone": "Orgrimmar"}, t=1000)

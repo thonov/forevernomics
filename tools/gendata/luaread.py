@@ -26,7 +26,8 @@ Token = tuple[str, Any, int]
 
 
 class _Reader:
-    def __init__(self, text: str, filename: str, pos: int = 0):
+    def __init__(self, text: str, filename: str, pos: int = 0, allow_nil: bool = False):
+        self.allow_nil = allow_nil
         self.text = text
         self.filename = filename
         self.pos = pos
@@ -144,6 +145,8 @@ class _Reader:
             return val
         if kind == "ident" and val in ("true", "false"):
             return val == "true"
+        if kind == "ident" and val == "nil" and self.allow_nil:
+            return None
         if kind == "{":
             return self.table()
         raise self.unexpected(tok)
@@ -176,13 +179,13 @@ class _Reader:
                 if close[0] != "]":
                     raise self.unexpected(close)
                 self._expect_eq()
-                self._store(keyed, key, self.value(), p)
+                self._store(keyed, key, self.value(), p, True)
             elif kind == "ident" and self._named_key_follows(tok):
                 if val in LUA_KEYWORDS:
                     raise self.unexpected(tok)
                 self.next()
                 self._expect_eq()
-                self._store(keyed, val, self.value(), p)
+                self._store(keyed, val, self.value(), p, True)
             else:
                 items.append(self.value())
             sep = self.peek()
@@ -199,9 +202,11 @@ class _Reader:
         if tok[0] != "=":
             raise self.unexpected(tok)
 
-    def _store(self, d: dict, key: Any, value: Any, pos: int) -> None:
+    def _store(self, d: dict, key: Any, value: Any, pos: int, skip_nil: bool = False) -> None:
         if key in d:
             raise self.err("duplicate key %r" % (key,), pos)
+        if value is None and skip_nil:
+            return
         d[key] = value
 
 
@@ -220,6 +225,24 @@ def parse_literal(text: str, filename: str = "<lua>") -> Any:
     if tail[0] != "eof":
         raise r.unexpected(tail)
     return value
+
+
+def read_saved_variables(text: str, filename: str) -> dict[str, Any]:
+    """Read a game SavedVariables file: top-level `Name = <value>` assignments, in file order.
+
+    Never executes code. `nil` is accepted here only: a positional nil becomes None, a keyed nil
+    is left out.
+    """
+    r = _Reader(text, filename, allow_nil=True)
+    out: dict[str, Any] = {}
+    while True:
+        tok = r.next()
+        if tok[0] == "eof":
+            return out
+        if tok[0] != "ident" or tok[1] in LUA_KEYWORDS:
+            raise r.unexpected(tok)
+        r._expect_eq()
+        r._store(out, tok[1], r.value(), tok[2])
 
 
 _LINE_END = re.compile(r"[ \t]*(--[^\n]*)?\r?(\n|\Z)")

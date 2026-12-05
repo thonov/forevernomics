@@ -93,9 +93,9 @@ def test_load_counts_forevernomics_errors(ingest_env):
 
 
 def test_load_ignores_other_addons_errors_and_needs_fn_loaded(ingest_env):
-    sess = record("session", {"fnLoaded": True, "firstLoaded": False})
+    sess = record("session", {"fnLoaded": True, "firstLoaded": True})
     v = judge("1", [sess, error("x", stack="Interface/AddOns/Other/a.lua:1", session=1000)], ingest_env)
-    assert v.status == "pass" and "helper loaded first: no" in v.evidence
+    assert v.status == "pass" and "helper loaded first: yes" in v.evidence
     v = judge("1", [record("session", {"fnLoaded": False, "firstLoaded": True})], ingest_env)
     assert v.status == "needs you"
     assert judge("1", [], ingest_env).status == "open"
@@ -161,9 +161,10 @@ def test_ore_both_is_stable_when_already_applied(ingest_env):
     assert [o["item"] for o in v.edits[0].value].count(11099) == 1
 
 
-def test_ore_conflicting_answers_need_you(ingest_env):
+def test_ore_differing_answers_take_the_latest(ingest_env):
     v = judge("4", [answer("4", "248697", c, n=i) for i, c in enumerate(["both", "only-11370"])], ingest_env)
-    assert v.status == "needs you" and v.edits == []
+    assert v.status == "pass" and v.edits[0].value == OPTS
+    assert v.evidence == ["earlier answer both at 1000"]
 
 
 def test_ore_only_11099_needs_you(ingest_env):
@@ -477,3 +478,71 @@ def test_signoff_missing_verdict_counts_as_open(ingest_env):
     verdicts = {r.id: Verdict("pass", "") for r in m1.ROWS if r.id not in ("7", "10")}
     m1.finish(ctx, verdicts)
     assert verdicts["10"].status == "open" and verdicts["10"].note.startswith("1 open, 0 need you")
+
+
+# -- final-review fixes: rows 1, 3, 4, 6, 10 ----------------------------------------------------------------
+
+def test_load_matches_forevernomics_path_case_insensitively(ingest_env):
+    stack = r"Interface\AddOns\forevernomics\Core\Probe.lua:3: in function"
+    sess = record("session", {"fnLoaded": True, "firstLoaded": True})
+    v = judge("1", [sess, error("boom", stack=stack, session=1000)], ingest_env)
+    assert v.status == "needs you" and v.note == "1 Forevernomics error(s) since load: boom"
+
+
+def test_load_error_capture_inactive_needs_you(ingest_env):
+    v = judge("1", [record("session", {"fnLoaded": True, "firstLoaded": True, "errorCapture": False})], ingest_env)
+    assert v.status == "needs you"
+    assert v.note == "error capture was not active (BugGrabber?); disable it or check /fnd errors"
+    v = judge("1", [record("session", {"fnLoaded": True, "firstLoaded": True, "errorCapture": True})], ingest_env)
+    assert v.status == "pass"
+
+
+def test_load_helper_loaded_after_forevernomics_needs_you(ingest_env):
+    v = judge("1", [record("session", {"fnLoaded": True, "firstLoaded": False})], ingest_env)
+    assert v.status == "needs you"
+    assert v.note == "the helper loaded after Forevernomics; its load errors were not captured"
+    assert "helper loaded first: no" in v.evidence
+
+
+def test_load_uses_sessions_of_the_data_build(ingest_env):
+    other = record("session", {"fnLoaded": False, "firstLoaded": True}, t=2000, build="1.60.1.99999")
+    assert judge("1", [other], ingest_env).status == "open"
+    ours = record("session", {"fnLoaded": True, "firstLoaded": True})
+    v = judge("1", [ours, other], ingest_env)
+    assert v.status == "pass"
+    assert v.note == "no Forevernomics error since load; latest session is build 1.60.1.99999, not 1.60.1.fixture"
+    stack = "Interface/AddOns/Forevernomics/Core/Probe.lua:3:"
+    v = judge("1", [ours, other, error("boom", stack=stack, session=2000, build="1.60.1.99999")], ingest_env)
+    assert v.status == "pass"
+
+
+def test_probe_reads_slash_captures_too(ingest_env):
+    changed = P09_M0.replace('11099="Dark Iron Ore"', '11099="Dark Iron Ore (old)"')
+    slash = record("slash", {"args": "probe", "ok": True, "lines": [changed]}, t=3000)
+    v = judge("3", [probe([P09_M0], 1000), slash], ingest_env)
+    assert v.status == "differs" and v.evidence == [changed]
+    v = judge("3", [{**slash, "t": 500}, probe([P09_M0], 1000)], ingest_env)
+    assert v.status == "pass"
+    other = record("slash", {"args": "version", "ok": True, "lines": [changed]}, t=3000)
+    assert judge("3", [probe([P09_M0], 1000), other], ingest_env).status == "pass"
+
+
+def test_ore_latest_answer_wins(ingest_env):
+    first = {**answer("4", "248697", "only-11370", n=1), "t": 900}
+    v = judge("4", [first, answer("4", "248697", "both", n=2)], ingest_env)
+    assert v.status == "pass" and v.edits[0].value == OPTS + [{"item": 11099, "qty": 20}]
+    assert "earlier answer only-11370 at 900" in v.evidence
+
+
+def test_writs_use_answers_of_the_data_build(ingest_env):
+    other = record("answer", {"row": "6", "subject": "264136", "choice": "cannot"}, build="1.60.1.99999")
+    v = judge("6", [other], ingest_env)
+    assert v.status == "open" and v.evidence == []
+
+
+def test_signoff_names_row_6(ingest_env):
+    ctx = context([], ingest_env)
+    verdicts = {r.id: Verdict("open" if r.id in ("9a-c", "10") else "pass", "") for r in m1.ROWS}
+    verdicts["6"] = Verdict("needs you", "")
+    m1.finish(ctx, verdicts)
+    assert verdicts["10"].status == "open" and verdicts["10"].note == "0 open, 0 need you; review git diff, then commit; row 6 needs you"

@@ -119,29 +119,44 @@ def is_neutral(ctx: Context, map: int | None, subzone: str | None) -> bool:
 
 # -- judges --------------------------------------------------------------------------------------------------
 
+_NO_CAPTURE = "error capture was not active (BugGrabber?); disable it or check /fnd errors"
+_LOADED_LATE = "the helper loaded after Forevernomics; its load errors were not captured"
+
+
 def _load(ctx: Context) -> Verdict:
-    latest = _latest(ctx.all("session"))
+    latest = _latest(ctx.of("session"))
+    newest = _latest(ctx.all("session"))
+    foreign = None
+    if newest is not None and newest["build"] != ctx.build and (latest is None or newest is not latest):
+        foreign = f"latest session is build {newest['build']}, not {ctx.build}"
     if latest is None:
-        return Verdict("open", "no session recorded yet")
+        return Verdict("open", "no session recorded yet" + (f"; {foreign}" if foreign else ""))
     data = latest["data"]
     errors = []
     for r in ctx.all("error"):
-        if r["session"] != latest["session"]:
+        # the session is of this build; an error recorded before the build was known has none
+        if r["session"] != latest["session"] or r["build"] not in (None, ctx.build):
             continue
         text = (str(r["data"].get("msg") or "") + "\n" + str(r["data"].get("stack") or "")).replace("\\", "/")
-        if "AddOns/Forevernomics/" in text:
+        if "addons/forevernomics/" in text.lower():
             errors.append(r)
     evidence = [f"helper loaded first: {'yes' if data.get('firstLoaded') else 'no'}"]
-    if data.get("fnLoaded") and not errors:
-        return Verdict("pass", "no Forevernomics error since load", evidence=evidence)
+    notes = []
+    if data.get("errorCapture") is False:   # a missing field (an older helper) counts as active
+        notes.append(_NO_CAPTURE)
+    if data.get("firstLoaded") is False:
+        notes.append(_LOADED_LATE)
+    if not data.get("fnLoaded"):
+        notes.append("Forevernomics did not load")
     if errors:
         first = (str(errors[0]["data"].get("msg") or "").splitlines() or [""])[0]
-        note = f"{len(errors)} Forevernomics error(s) since load: {first}"
-    else:
-        note = "Forevernomics did not load"
-    if not data.get("fnLoaded") and errors:
-        note = "Forevernomics did not load; " + note
-    return Verdict("needs you", note, evidence=evidence)
+        notes.append(f"{len(errors)} Forevernomics error(s) since load: {first}")
+    status = "needs you" if notes else "pass"
+    if not notes:
+        notes.append("no Forevernomics error since load")
+    if foreign:
+        notes.append(foreign)
+    return Verdict(status, "; ".join(notes), evidence=evidence)
 
 
 _TABLES_RE = re.compile(r"data tables (\S+)")
@@ -167,7 +182,8 @@ def _version(ctx: Context) -> Verdict:
 def _ore_names(ctx: Context) -> Verdict:
     resolved: list[tuple[dict, str, dict]] = []
     skipped = 0
-    for r in ctx.all("probe"):
+    runs = [r for r in ctx.all("probe", "slash") if r["kind"] == "probe" or r["data"].get("args") == "probe"]
+    for r in runs:   # /fn probe from the probe log and from the panel's Run capture, latest by (t, key)
         for line in as_list(r["data"].get("lines")):
             if not isinstance(line, str):
                 continue
@@ -197,27 +213,28 @@ def _ore_fill(ctx: Context) -> Verdict:
     recs = [r for r in ctx.of("answer") if r["data"].get("row") == "4"]
     if not recs:
         return Verdict("open", "not answered yet")
-    choices = sorted({str(r["data"].get("choice")) for r in recs})
-    if len(choices) > 1:
-        return Verdict("needs you", f"answers disagree ({', '.join(choices)}); check in game, then edit {_ORE_EDIT} value")
+    latest = _latest(recs)   # a misclick is corrected by answering again
+    choice = str(latest["data"].get("choice"))
+    evidence = [f"earlier answer {r['data'].get('choice')} at {r['t']}" for r in recs
+                if r is not latest and str(r["data"].get("choice")) != choice]
     path = f"Crates.{ORE_CRATE}.options"
     if path not in ctx.overrides:
-        return Verdict("needs you", f"no override {path}; edit {_ORE_EDIT} value")
+        return Verdict("needs you", f"no override {path}; edit {_ORE_EDIT} value", evidence=evidence)
     cur = as_list(ctx.overrides[path].value)
     base = [o for o in cur if o["item"] != 11099]
     b = ctx.build
-    choice = choices[0]
     if choice == "only-11370":
-        return Verdict("pass", "only 11370 fills the bundle",
+        return Verdict("pass", "only 11370 fills the bundle", evidence=evidence,
                        edits=[Measured(path, base, f"confirmed in game {b}: only 11370 fills the bundle")])
     if choice == "both":
-        return Verdict("pass", "11370 and 11099 both fill the bundle",
+        return Verdict("pass", "11370 and 11099 both fill the bundle", evidence=evidence,
                        edits=[Measured(path, base + [{"item": 11099, "qty": 20}],
                                        f"confirmed in game {b}: 11370 and 11099 both fill the bundle")])
     if choice == "only-11099":
         return Verdict("needs you", "only 11099 fills the bundle: record it under Findings and ask before editing "
-                                    f"{_ORE_EDIT}")
-    return Verdict("needs you", f"unknown answer {choice}; check in game, then edit {_ORE_EDIT} value")
+                                    f"{_ORE_EDIT}", evidence=evidence)
+    return Verdict("needs you", f"unknown answer {choice}; check in game, then edit {_ORE_EDIT} value",
+                   evidence=evidence)
 
 
 def _ah_judge(row_id: str, row_map: int, row_subzone: str):
@@ -264,7 +281,7 @@ def _ah_judge(row_id: str, row_map: int, row_subzone: str):
 
 def _writs(ctx: Context) -> Verdict:
     latest: dict[str, dict] = {}
-    for r in ctx.all("answer"):
+    for r in ctx.of("answer"):
         if r["data"].get("row") == "6":
             latest[str(r["data"].get("subject"))] = r   # records are in (t, key) order
     writs = ctx.tables.get("Writs", {})
@@ -1057,4 +1074,7 @@ def finish(ctx: Context, verdicts: dict[str, Verdict]) -> None:
             all(s in ("pass", "differs") for i, s in status.items() if i not in excluded):
         verdicts["10"] = Verdict("pass", "review git diff, then commit")
     else:
-        verdicts["10"] = Verdict("open", f"{n} open, {k} need you; review git diff, then commit")
+        note = f"{n} open, {k} need you; review git diff, then commit"
+        if status.get("6") == "needs you":   # row 6 is not counted in k, but it still blocks the sign-off
+            note += "; row 6 needs you"
+        verdicts["10"] = Verdict("open", note)

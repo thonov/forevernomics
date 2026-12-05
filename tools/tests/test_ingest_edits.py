@@ -1,9 +1,12 @@
+import difflib
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from gendata.build import build
+from gendata.ingest import edits as edits_mod
 from gendata.ingest.context import Context
 from gendata.ingest.edits import (
     DELETE, Editor, HandValue, Measured, current, hand_target, render_override,
@@ -110,12 +113,13 @@ def test_hand_edit_changes_only_the_edited_lines(ingest_env):
     ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")])
     ed.finish()
     after = ingest_env.hand.read_text(encoding="utf-8").splitlines()
-    removed = [l for l in before if l not in after]
-    added = [l for l in after if l not in before]
-    # the cut, two source lines, and the last confidence key, which gains a comma
-    assert len(removed) == 4 and any('"cut": 0.15' in l for l in removed)
-    assert any(l.strip() == '"Rewards.currency.*": "L"' for l in removed)
-    assert any('"cut": 0.1' in l for l in added) and any('"Fees.Neutral.cut": "C"' in l for l in added)
+    ops = [o for o in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes() if o[0] != "equal"]
+    # fees source, the Neutral cut, confidence source, and the last confidence key (gains a comma) + the new key
+    assert ops == [("replace", 22, 23, 22, 23), ("replace", 31, 32, 31, 32), ("replace", 109, 110, 109, 110),
+                   ("replace", 121, 122, 121, 123)]
+    assert before[31].strip() == '"cut": 0.15' and after[31].strip() == '"cut": 0.1'
+    assert before[121].strip() == '"Rewards.currency.*": "L"'
+    assert after[121:123] == [before[121] + ",", '      "Fees.Neutral.cut": "C"']
 
 
 def test_new_override_gets_seen_from_the_build(ingest_env):
@@ -270,3 +274,74 @@ def test_build_takes_overrides_text(ingest_env):
     (ingest_env.data / "Overrides.lua").unlink()
     r = build(**kw, overrides_text=text.replace('value = 15, confidence = "L"', 'value = 16, confidence = "L"'))
     assert r.problems == [] and r.stamp != "" and "favor = 16" in r.files["Crates"]
+
+
+def test_measured_on_a_missing_hand_entry_is_a_conflict(ingest_env):
+    ed = editor(ingest_env)
+    conflicts, correct = ed.apply("9.3", [Measured("AHZones.1435.house", "Neutral", "sale")])
+    assert (conflicts, correct) == (["AHZones.1435.house: no hand entry ahZones.1435; edit it by hand"], False)
+    assert ed.conflicts == conflicts and ed.ledger == {} and ed.finish() == []
+
+
+def test_hand_value_in_an_unknown_section_is_a_gen_error(ingest_env):
+    with pytest.raises(GenError, match="hand:nope.1"):
+        editor(ingest_env).apply("5a", [HandValue("nope", ("1",), 1)])
+
+
+def test_tuple_values_equal_the_stored_lists(ingest_env):
+    reagents = (dict(item=2840, qty=1), dict(item=3576, qty=1))
+    ed = editor(ingest_env)
+    assert ed.apply("7", [Measured("Recipes.2659.reagents", reagents, "r")]) == ([], False)   # label C, same value
+    ed = editor(ingest_env)
+    zone = HandValue("ahZones", ("1434",), {"house": "Neutral", "zone": "Stranglethorn Vale", "subzone": "Booty Bay"})
+    assert ed.apply("5a", [zone]) == ([], False) and ed.finish() == []
+    ed = editor(ingest_env)
+    assert ed.apply("7", [Measured("Recipes.2659.reagents", reagents, "r", "L")]) == ([], False)
+    assert ed.ledger["Recipes.2659.reagents"]["new"] == [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}]
+
+
+def test_build_stopped_fallback_uses_the_build_warning(ingest_env):
+    doc = json.loads(ingest_env.sources.read_text(encoding="utf-8"))
+    doc["recipeSource"] = "none"                    # Recipes overrides are not resolved: no problem names the path
+    ingest_env.sources.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    ed = editor(ingest_env)
+    ed.apply("7", [Measured("Recipes.2659.yieldMax", 3, "r")])
+    assert ed.finish() == [] and (ingest_env.data / "Overrides.lua").read_bytes() == ov
+    assert ed.conflicts == ["Recipes.2659.yieldMax: the build stopped before reaching this path "
+                            "(override not used in recipe source none: Recipes.2659.yieldMax); edit it by hand"]
+
+
+def test_duplicate_override_line_rolls_back(ingest_env):
+    ov = ingest_env.data / "Overrides.lua"
+    ed = editor(ingest_env)                         # loaded before the file gets a duplicate line
+    line = next(l for l in ov.read_text(encoding="utf-8").splitlines() if l.startswith('  ["Vendor.3372.price"]'))
+    ov.write_text(ov.read_text(encoding="utf-8").replace(line, line + "\n" + line), encoding="utf-8", newline="\n")
+    before = ov.read_bytes()
+    ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")])
+    ed.apply("8", [Measured("Vendor.3372.price", 45, "in game")])
+    with pytest.raises(GenError, match="Vendor.3372.price: expected one line, found 2"):
+        ed.finish()
+    assert ed.written == ["tools/hand_data.json"] and ov.read_bytes() == before
+    assert ed.rolled_back == [("8", "Vendor.3372.price")] and set(ledger(ingest_env)) == {"Fees.Neutral.cut"}
+
+
+def test_os_error_on_the_overrides_write_keeps_the_hand_ledger(ingest_env, monkeypatch):
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "Overrides.lua":
+            raise PermissionError(13, "file in use")
+        return real(src, dst)
+
+    monkeypatch.setattr(edits_mod.os, "replace", replace)
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    ed = editor(ingest_env)
+    ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")])
+    ed.apply("8", [Measured("Vendor.3372.price", 45, "in game")])
+    with pytest.raises(GenError, match="Data/Overrides.lua: cannot write"):
+        ed.finish()
+    assert ed.written == ["tools/hand_data.json"] and (ingest_env.data / "Overrides.lua").read_bytes() == ov
+    assert not (ingest_env.data / "Overrides.lua.part").exists()
+    assert ed.rolled_back == [("8", "Vendor.3372.price")] and set(ledger(ingest_env)) == {"Fees.Neutral.cut"}
+    assert hand(ingest_env)["fees"]["data"]["Neutral"]["cut"] == 0.1

@@ -100,6 +100,22 @@ def _hand_set(doc: dict, section: str, keys: tuple[str, ...], value: Any) -> Non
         node[keys[-1]] = copy.deepcopy(value)
 
 
+def _norm(value: Any) -> Any:
+    """A value as JSON would hold it (tuples become lists, int keys become str), so `==` matches stored data."""
+    return value if value is DELETE else json.loads(json.dumps(value))
+
+
+def _apply_hand_edit(doc: dict, edit: tuple | SourceNote) -> None:
+    """One staged hand edit: ("set", section, keys, value), ("conf", path, label) or a SourceNote."""
+    if isinstance(edit, SourceNote):
+        sec = doc[edit.section]
+        sec["source"] = sec["source"] + " " + edit.text
+    elif edit[0] == "set":
+        _hand_set(doc, edit[1], edit[2], edit[3])
+    else:
+        doc["confidence"]["data"][edit[1]] = edit[2]
+
+
 def _table_key(k: str) -> Any:
     return int(k) if k.isascii() and k.isdigit() else k
 
@@ -153,16 +169,26 @@ def _shown(value: Any, deleted: bool) -> str:
     return "removed" if deleted else json.dumps(value, sort_keys=True)
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _write(path: Path, text: str, label: str) -> None:
     part = path.with_name(path.name + ".part")
     try:
-        with part.open("w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        os.replace(part, path)
-    finally:
-        if part.exists():
-            part.unlink()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with part.open("w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            os.replace(part, path)
+        finally:
+            if part.exists():
+                part.unlink()
+    except OSError as e:
+        raise GenError(f"{label}: cannot write: {e}") from e
+
+
+def _read(path: Path, label: str) -> str:
+    try:
+        return read_text(path)
+    except OSError as e:
+        raise GenError(f"{label}: cannot read: {e}") from e
 
 
 @dataclass
@@ -204,13 +230,7 @@ class Editor:
 
     def _stage_hand(self, edit: tuple | SourceNote) -> None:
         self._hand_edits.append(edit)
-        if isinstance(edit, SourceNote):
-            sec = self._hand[edit.section]
-            sec["source"] = sec["source"] + " " + edit.text
-        elif edit[0] == "set":
-            _hand_set(self._hand, edit[1], edit[2], edit[3])
-        else:
-            self._hand["confidence"]["data"][edit[1]] = edit[2]
+        _apply_hand_edit(self._hand, edit)
 
     def _note(self, section: str, row_id: str) -> None:
         text = f"In-game check {self.build}, row {row_id} (docs/checklists/m1.md)."
@@ -234,60 +254,76 @@ class Editor:
                             key, _shown(entry["new"], entry["value"] == DELETE_TEXT), entry["confidence"],
                             entry["row"], _shown(e.value, e.value is DELETE), c, key, self.ledger_path))
                 continue
+            value = _norm(e.value)
             if isinstance(e, HandValue):
-                cur = _hand_get(self._hand, e.section, e.keys)
-                same = cur is None if e.value is DELETE else cur == e.value
+                sec = self._hand.get(e.section)
+                if not isinstance(sec, dict) or not isinstance(sec.get("data"), dict) or not e.keys:
+                    raise GenError(f"hand_data.json: {key}: no such hand section or key")
+                cur = _norm(_hand_get(self._hand, e.section, e.keys))
+                same = cur is None if value is DELETE else cur == value
                 if same:
                     continue
-                self._stage_hand(("set", e.section, e.keys, e.value))
+                self._stage_hand(("set", e.section, e.keys, value))
                 self._note(e.section, row_id)
             else:
                 target = hand_target(e.path)
-                cur = _current(self.ctx, e.path, self._hand)
-                if cur == e.value and self.ctx.label(e.path) == e.confidence:
+                if target is not None and len(target[1]) > 1 and not isinstance(
+                        _hand_get(self._hand, target[0], target[1][:-1]), dict):
+                    conflicts.append("%s: no hand entry %s.%s; edit it by hand"
+                                     % (e.path, target[0], ".".join(target[1][:-1])))
                     continue
-                self._stage_measured(row_id, key, e, cur, target)
-            correct = (cur is not None) if e.value is DELETE else cur != e.value
+                cur = _norm(_current(self.ctx, e.path, self._hand))
+                if cur == value and self.ctx.label(e.path) == e.confidence:
+                    continue
+                self._stage_measured(row_id, key, e, value, cur, target)
+            correct = (cur is not None) if value is DELETE else cur != value
             self.ledger[key] = {
-                "value": canonical(e), "old": copy.deepcopy(cur),
-                "new": None if e.value is DELETE else copy.deepcopy(e.value),
+                "value": canonical(e), "old": cur,
+                "new": None if value is DELETE else copy.deepcopy(value),
                 "confidence": c, "correct": correct, "row": row_id, "build": self.build,
             }
             any_correct = any_correct or correct
         self.conflicts.extend(conflicts)
         return conflicts, any_correct
 
-    def _stage_measured(self, row_id: str, key: str, e: Measured, cur: Any,
+    def _stage_measured(self, row_id: str, key: str, e: Measured, value: Any, cur: Any,
                         target: tuple[str, tuple[str, ...]] | None) -> None:
         if target is not None:
-            if cur != e.value:
-                self._stage_hand(("set", target[0], target[1], e.value))
+            if cur != value:
+                self._stage_hand(("set", target[0], target[1], value))
             self._stage_hand(("conf", e.path, e.confidence))
             self._note(target[0], row_id)
             self._note("confidence", row_id)
         elif e.path in self.ctx.overrides:
             seen = dict(self.ctx.overrides[e.path].seen)
-            self._overrides.append(_Override(row_id, key, e.path, e.value, e.confidence, e.reason, seen))
-        elif cur == e.value:
+            self._overrides.append(_Override(row_id, key, e.path, value, e.confidence, e.reason, seen))
+        elif cur == value:
             self._stage_hand(("conf", e.path, e.confidence))
             self._note("confidence", row_id)
         else:
-            self._overrides.append(_Override(row_id, key, e.path, e.value, e.confidence, e.reason, None))
+            self._overrides.append(_Override(row_id, key, e.path, value, e.confidence, e.reason, None))
 
     # -- writing -------------------------------------------------------------------------------------------
 
     def finish(self) -> list[str]:
-        """Write the staged edits (hand data, then Overrides.lua, then the ledger); return the written labels."""
+        """Write the staged edits (hand data, then Overrides.lua, then the ledger); return the written labels.
+
+        If anything fails after the hand data was written, the entries of this run's Overrides.lua edits are
+        removed (`rolled_back`), the ledger is saved for the hand edits already on disk, and the error propagates.
+        """
         try:
             self._write_hand()
             try:
                 self._write_overrides()
-            except GenError:
+            except Exception:
                 for o in self._overrides:
                     if self._ours(o.key) and o.key in self.ledger:
                         del self.ledger[o.key]
                         self.rolled_back.append((o.row, o.key))
-                self._save_ledger()
+                try:
+                    self._save_ledger()
+                except Exception:   # the original error matters more; the hand edits stay on disk
+                    pass
                 raise
             self._save_ledger()
         finally:
@@ -303,25 +339,23 @@ class Editor:
         if not self._hand_edits:
             return
         path = Path(self.paths.hand)
-        old = path.read_text(encoding="utf-8")
-        doc = json.loads(old)
+        old = _read(path, HAND_LABEL)
+        try:
+            doc = json.loads(old)
+        except ValueError as e:
+            raise GenError(f"{HAND_LABEL}: cannot read: {e}") from e
         for edit in self._hand_edits:
-            if isinstance(edit, SourceNote):
-                doc[edit.section]["source"] = doc[edit.section]["source"] + " " + edit.text
-            elif edit[0] == "set":
-                _hand_set(doc, edit[1], edit[2], edit[3])
-            else:
-                doc["confidence"]["data"][edit[1]] = edit[2]
+            _apply_hand_edit(doc, edit)
         new = json.dumps(doc, indent=2, ensure_ascii=True) + "\n"
         if new != old:
-            _write(path, new)
+            _write(path, new, HAND_LABEL)
             self.written.append(HAND_LABEL)
 
     def _write_overrides(self) -> None:
         if not self._overrides:
             return
         path = Path(self.paths.data) / "Overrides.lua"
-        old = read_text(path)
+        old = _read(path, OVERRIDES_LABEL)
         lines = old.split("\n")
         for o in self._overrides:
             if o.seen is None:
@@ -381,7 +415,7 @@ class Editor:
                 new.remove(o)
         text = candidate()
         if text != old:
-            _write(path, text)
+            _write(path, text, OVERRIDES_LABEL)
             self.written.append(OVERRIDES_LABEL)
 
     def _drop(self, o: _Override, conflict: str) -> None:
@@ -394,5 +428,5 @@ class Editor:
         if self.ledger == self._saved:
             return
         text = json.dumps({"version": 1, "entries": self.ledger}, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
-        _write(self.ledger_path, text)
+        _write(self.ledger_path, text, str(self.ledger_path))
         self._saved = copy.deepcopy(self.ledger)

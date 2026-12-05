@@ -111,3 +111,11 @@ def test_probe_run_without_t_sorts_last(tmp_path):
     a = Archive.load(tmp_path / "e.json")
     a.merge(recs)
     assert a.records[-1]["t"] is None
+
+
+def test_save_is_atomic_and_reloads_equal(tmp_path):
+    a = Archive.load(tmp_path / "sub" / "evidence.json")
+    a.merge(collect(FIX / "devwatch" / "WTF"))
+    a.save()
+    assert sorted(p.name for p in (tmp_path / "sub").iterdir()) == ["evidence.json"]
+    assert Archive.load(tmp_path / "sub" / "evidence.json").records == a.records

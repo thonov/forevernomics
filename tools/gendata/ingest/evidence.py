@@ -84,8 +84,8 @@ def _helper(path: Path) -> list[dict]:
 def _probes(path: Path, char: str, realm: str) -> list[dict]:
     out = []
     for run in _list(path, _load(path, "ForevernomicsChar"), "probeLog"):
-        lines = [x for x in (run.get("lines") or []) if isinstance(x, str)] \
-            if isinstance(run.get("lines"), list) else []
+        raw = run.get("lines")
+        lines = [x for x in raw if isinstance(x, str)] if isinstance(raw, list) else []
         build = faction = None
         for ln in lines:
             tag, f = fn_fields(ln)
@@ -154,5 +154,7 @@ class Archive:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps({"version": 1, "records": self._by_key},
                           indent=1, sort_keys=True, ensure_ascii=True) + "\n"
-        with open(self.path, "w", encoding="utf-8", newline="\n") as f:
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
+        os.replace(tmp, self.path)

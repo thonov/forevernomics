@@ -24,6 +24,9 @@ local function defaults()
     spells = {}, -- [spellID] = true when known
     location = {}, -- { map, mapName, zone, realZone, subZone }
     invoices = {}, -- GetInvoices() entries (invoice mails only, as GetInboxInvoiceInfo reads them)
+    inboxCount = nil, -- mails scanned (default #invoices)
+    inboxReadable = nil, -- scanned mails with a readable header (default inboxCount)
+    inboxShown = nil, inboxTotal = nil, -- GetInboxNumItems() (default inboxCount; total defaults to shown)
     merchantItems = {}, -- GetMerchantItems() entries
     openRecipes = nil, -- GetOpenRecipes() result
   }
@@ -130,7 +133,15 @@ function FakeDevAPI.new(state)
   function ctl.post(p)
     for _, fn in ipairs(postHooks) do fn(deepCopy(p)) end
   end
-  function fake.GetInvoices() return deepCopy(s.invoices) end
+  local function inboxCount() return s.inboxCount or #s.invoices end
+  function fake.GetInboxNumItems()
+    local shown = s.inboxShown or inboxCount()
+    return shown, s.inboxTotal or shown
+  end
+  function fake.GetInvoices()
+    if s.invoices == nil then return nil end
+    return deepCopy(s.invoices), inboxCount(), s.inboxReadable or inboxCount()
+  end
   function fake.GetMerchantItems() return deepCopy(s.merchantItems) end
   function fake.GetOpenRecipes() return deepCopy(s.openRecipes) end
 

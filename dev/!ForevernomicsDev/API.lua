@@ -216,24 +216,32 @@ function API.HookAuctionPosts(fn)
   end)
 end
 
--- Every invoice mail in the inbox; one unreadable mail is skipped, not the whole list. Deviation from the
--- plan's Verified API line: a mail is an invoice when GetInboxInvoiceInfo(i) gives an invoiceType, and
--- GetInboxText is not called, because it can mark the mail as read.
+-- shown, total: the mails the client has loaded and the mails on the server.
+function API.GetInboxNumItems()
+  return safe(function() return GetInboxNumItems() end)
+end
+
+-- invoices, scanned, readable: every invoice mail in the inbox (one unreadable mail is skipped, not the
+-- whole list), the number of mails scanned and how many of them had a readable header (a sender).
+-- Deviation from the plan's Verified API line: a mail is an invoice when GetInboxInvoiceInfo(i) gives an
+-- invoiceType, and GetInboxText is not called, because it can mark the mail as read.
 function API.GetInvoices()
-  local out = {}
-  local n = safe(function() return GetInboxNumItems() end) or 0
+  local out, readable = {}, 0
+  local n = safe(function() return (GetInboxNumItems()) end) or 0
   for i = 1, n do
+    local sender = safe(function() return (select(3, GetInboxHeaderInfo(i))) end)
+    if sender ~= nil then readable = readable + 1 end
     local inv = safe(function()
       local invoiceType, itemName, buyer, bid, buyout, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
       if invoiceType == nil then return nil end
       return {
-        invoiceType = invoiceType, itemName = itemName, buyer = buyer, sender = select(3, GetInboxHeaderInfo(i)),
+        invoiceType = invoiceType, itemName = itemName, buyer = buyer, sender = sender,
         bid = bid, buyout = buyout, deposit = deposit, consignment = consignment, count = count,
       }
     end)
     if inv then out[#out + 1] = inv end
   end
-  return out
+  return out, n, readable
 end
 
 -- The open merchant's items. price is per stack lot; currency is the currency ID of an extended cost, or 0

@@ -15,7 +15,7 @@ describe("API.lua recorder reads", function()
     assert.is_nil(API.GetItemCount(1))
     assert.is_false(API.IsSpellKnown(1225485))
     assert.same({}, API.GetAHLocation())
-    assert.same({}, API.GetInvoices())
+    assert.same({}, (API.GetInvoices()))
     assert.same({}, API.GetMerchantItems())
     assert.is_nil(API.GetOpenRecipes())
     API.HookAuctionPosts(function() end)
@@ -83,9 +83,26 @@ describe("API.lua recorder reads", function()
     assert.equals(1, got)
   end)
 
+  it("reads the inbox counts", function()
+    assert.same({ 2, 5 }, { loadAPI({ GetInboxNumItems = function() return 2, 5 end }).GetInboxNumItems() })
+    assert.same({}, { loadAPI().GetInboxNumItems() })
+  end)
+
+  it("counts the mails scanned and those with a readable header", function()
+    local API = loadAPI({
+      GetInboxNumItems = function() return 3, 3 end,
+      GetInboxInvoiceInfo = function() return nil end,
+      GetInboxHeaderInfo = function(i) if i ~= 2 then return nil, nil, "Someone" end end,
+    })
+    local list, scanned, readable = API.GetInvoices()
+    assert.same({}, list)
+    assert.equals(3, scanned)
+    assert.equals(2, readable)
+  end)
+
   it("lists only invoice mails, with the sender", function()
     local API = loadAPI({
-      GetInboxNumItems = function() return 3 end,
+      GetInboxNumItems = function() return 3, 3 end,
       GetInboxInvoiceInfo = function(i)
         if i == 2 then return nil end
         if i == 3 then error("broken mail") end
@@ -94,7 +111,7 @@ describe("API.lua recorder reads", function()
       GetInboxHeaderInfo = function() return nil, nil, "Booty Bay Auction House" end,
     })
     assert.same({ { invoiceType = "seller", itemName = "Copper Bar", buyer = "Grok", sender = "Booty Bay Auction House",
-                    bid = 10, buyout = 20, deposit = 3, consignment = 1, count = 4 } }, API.GetInvoices())
+                    bid = 10, buyout = 20, deposit = 3, consignment = 1, count = 4 } }, (API.GetInvoices()))
   end)
 
   it("lists merchant items, skipping a nil ID and marking extended costs", function()

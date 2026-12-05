@@ -113,24 +113,37 @@ end
 
 -- Seen invoices: db.seenInvoices[<char>-<realm>][key] = t (a map, outside the record and error contracts),
 -- so an invoice mail still in the inbox after a /reload is not recorded again.
-local function invoiceOwner()
+-- "<char>-<realm>", or nil while either is unknown (then no invoice is recorded).
+function Store.InvoiceOwner()
   local who = ns.API.GetIdentity() or {}
-  return tostring(who.char or "?") .. "-" .. tostring(who.realm or "?")
+  if who.char == nil or who.realm == nil then return nil end
+  return tostring(who.char) .. "-" .. tostring(who.realm)
 end
 
-function Store.InvoiceSeen(key)
+function Store.InvoiceSeen(owner, key)
   local db = Store.db
-  local seen = db and type(db.seenInvoices) == "table" and db.seenInvoices[invoiceOwner()]
+  local seen = db and type(db.seenInvoices) == "table" and db.seenInvoices[owner]
   return type(seen) == "table" and seen[key] ~= nil
 end
 
-function Store.MarkInvoice(key)
+function Store.MarkInvoice(owner, key)
   local db = Store.db
   if not db then return end
   if type(db.seenInvoices) ~= "table" then db.seenInvoices = {} end
-  local owner = invoiceOwner()
   if type(db.seenInvoices[owner]) ~= "table" then db.seenInvoices[owner] = {} end
   db.seenInvoices[owner][key] = ns.API.Now() or 0
+end
+
+-- Forgets owner's seen keys that are not in present (a set of keys), so the key of a taken mail is free
+-- for a later identical sale. Callers pass only a complete inbox scan.
+function Store.ForgetInvoices(owner, present)
+  local db = Store.db
+  local seen = db and type(db.seenInvoices) == "table" and db.seenInvoices[owner]
+  if type(seen) ~= "table" then return end
+  for key in pairs(seen) do
+    if not present[key] then seen[key] = nil end
+  end
+  if next(seen) == nil then db.seenInvoices[owner] = nil end
 end
 
 -- Drops seen invoice keys older than INVOICE_KEEP (and owners left with none); runs at Attach.

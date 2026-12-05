@@ -195,11 +195,16 @@ local INVOICE_FIELDS = { "invoiceType", "itemName", "buyer", "sender", "bid", "b
                          "count" }
 
 -- Seen keys live in the db (Store.MarkInvoice), so a mail still in the inbox after a /reload is not
--- recorded again. "#n" counts identical mails within one inbox scan, so two equal sales stay two.
+-- recorded again. "#n" counts identical mails within one inbox scan, so two equal sales stay two. After a
+-- trustworthy scan (all mails shown and every header read, or an empty inbox), the keys of mails no longer
+-- there are forgotten, so a later identical sale is new; a half-loaded inbox forgets nothing.
 local function onMailUpdate()
-  local invoices = ns.API.GetInvoices()
+  local owner = ns.Store.InvoiceOwner()
+  if not owner then return end
+  local shown, total = ns.API.GetInboxNumItems()
+  local invoices, scanned, readable = ns.API.GetInvoices()
   if type(invoices) ~= "table" then return end
-  local occurrences = {}
+  local present, occurrences = {}, {}
   for _, inv in ipairs(invoices) do
     if type(inv) == "table" then
       local parts = {}
@@ -207,12 +212,16 @@ local function onMailUpdate()
       local content = table.concat(parts, "\031")
       occurrences[content] = (occurrences[content] or 0) + 1
       local key = content .. "#" .. occurrences[content]
-      if not ns.Store.InvoiceSeen(key) then
-        ns.Store.MarkInvoice(key)
+      present[key] = true
+      if not ns.Store.InvoiceSeen(owner, key) then
+        ns.Store.MarkInvoice(owner, key)
         ns.Store.Add("invoice", inv)
       end
     end
   end
+  local complete = type(shown) == "number" and shown == total and scanned == shown and readable == scanned
+    and (readable > 0 or total == 0)
+  if complete then ns.Store.ForgetInvoices(owner, present) end
 end
 
 -- Professions -----------------------------------------------------------------------------------------------------

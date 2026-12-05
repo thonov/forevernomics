@@ -302,6 +302,54 @@ describe("invoice recorder", function()
     assert.same({ ["Thon-Realm"] = { ["new#1"] = now - 86400 } }, ns.Store.db.seenInvoices)
   end)
 
+  it("frees the key of a taken mail after a complete scan", function()
+    local ns, fake = boot({ invoices = { SALE } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    fake.ctl.state.invoices = {}
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    fake.ctl.state.invoices = { SALE }
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(2, #kind(ns, "invoice"))
+  end)
+
+  it("keeps the keys after an incomplete scan", function()
+    -- shown < total
+    local ns, fake = boot({ invoices = { SALE } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    fake.ctl.state.invoices, fake.ctl.state.inboxTotal = {}, 1
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    fake.ctl.state.invoices, fake.ctl.state.inboxTotal = { SALE }, nil
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(1, #kind(ns, "invoice"))
+    -- a mail whose header could not be read
+    local ns2, fake2 = boot({ invoices = { SALE } })
+    fake2.ctl.fire("MAIL_INBOX_UPDATE")
+    fake2.ctl.state.invoices, fake2.ctl.state.inboxCount, fake2.ctl.state.inboxReadable = {}, 1, 0
+    fake2.ctl.fire("MAIL_INBOX_UPDATE")
+    fake2.ctl.state.invoices, fake2.ctl.state.inboxCount, fake2.ctl.state.inboxReadable = { SALE }, nil, nil
+    fake2.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(1, #kind(ns2, "invoice"))
+  end)
+
+  it("frees only the taken one of two identical mails", function()
+    local ns, fake = boot({ invoices = { SALE, SALE } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(2, #kind(ns, "invoice"))
+    fake.ctl.state.invoices = { SALE }
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(2, #kind(ns, "invoice"))
+    fake.ctl.state.invoices = { SALE, SALE }
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(3, #kind(ns, "invoice"))
+  end)
+
+  it("records no invoice while the character or realm is unknown", function()
+    local ns, fake = boot({ invoices = { SALE }, identity = { faction = "Horde", build = "1.60.1.71139" } })
+    fake.ctl.fire("MAIL_INBOX_UPDATE")
+    assert.equal(0, #kind(ns, "invoice"))
+    assert.is_nil(ns.Store.db.seenInvoices)
+  end)
+
   it("survives no invoice list", function()
     local ns, fake = boot()
     fake.GetInvoices = function() return nil end

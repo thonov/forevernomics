@@ -2,13 +2,19 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from devwatch_util import make_wtf, record
 
+from gendata import build as build_mod
 from gendata import cli
+from gendata.build import BuildResult
+from gendata.compare import Problem
+from gendata.ingest import run as run_mod
 from gendata.ingest import checklist_lua
 from gendata.ingest.model import Action, Choice, Question, Row, Verdict
 from gendata.ingest.run import run_ingest
 from gendata.luaread import parse_literal
+from gendata.model import GenError
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -192,3 +198,84 @@ def test_cli_ingest(ingest_env, capsys):
             "--state", str(ingest_env.state), "--checklist-md", str(ingest_env.checklist_md),
             "--checklist-lua", str(ingest_env.checklist_lua), "--no-verify-hashes"]
     assert cli.main(args) == 0 and "ingest m1:" in capsys.readouterr().out
+
+
+VIAL = [record("merchant", {"items": [{"item": 3372, "price": 250, "stack": 5}]})]
+
+
+def generated(env):
+    return {n: (env.data / f"{n}.lua").read_bytes() for n in build_mod.GENERATED}
+
+
+def test_bom_checklist_fails_before_writing(ingest_env):
+    make_wtf(ingest_env.wtf.parent, VIAL)
+    md = ingest_env.checklist_md
+    md.write_bytes(b"\xef\xbb\xbf" + md.read_bytes())
+    before = files(ingest_env)
+    with pytest.raises(GenError, match="starts with a UTF-8 BOM"):
+        run_ingest(ingest_env, "m1")
+    assert files(ingest_env) == before and not ingest_env.state.exists() and not ingest_env.checklist_lua.exists()
+
+
+def test_missing_checklist_fails_before_writing(ingest_env):
+    make_wtf(ingest_env.wtf.parent, VIAL)
+    ingest_env.checklist_md.unlink()
+    before = {p: p.read_bytes() for p in [ingest_env.hand, *ingest_env.data.glob("*.lua")]}
+    with pytest.raises(GenError, match="cannot read"):
+        run_ingest(ingest_env, "m1")
+    assert {p: p.read_bytes() for p in [ingest_env.hand, *ingest_env.data.glob("*.lua")]} == before
+    assert not ingest_env.state.exists()
+
+
+def test_md_error_is_reported_after_writing_the_rest(ingest_env):
+    make_wtf(ingest_env.wtf.parent, VIAL)
+    md = ingest_env.checklist_md
+    md.write_bytes(md.read_bytes().replace(b"<!-- /devwatch:evidence-B -->", b""))
+    before = md.read_bytes()
+    code, report = run_ingest(ingest_env, "m1")
+    lines = report.splitlines()
+    assert code == 3 and lines[-1].startswith("MD failed: checklist: ") and lines[-2] == "VERIFY ok"
+    assert md.read_bytes() == before and 'id = "8"' in ingest_env.checklist_lua.read_text(encoding="utf-8")
+    assert (ingest_env.state / "last-report.txt").read_text(encoding="utf-8") == report + "\n"
+
+
+def test_dropped_edit_after_finish_error_needs_you(ingest_env, monkeypatch):
+    make_wtf(ingest_env.wtf.parent, VIAL)
+
+    def finish(self):
+        self.dropped.append(("8", "Vendor.3372.price: dropped for the test"))
+        raise GenError("boom")
+
+    monkeypatch.setattr(run_mod.Editor, "finish", finish)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed: boom" in report
+    assert re.search(r"^NEEDS YOU +8 +Leaded Vial: .*Vendor\.3372\.price: dropped for the test$", report, re.M)
+
+
+def test_rebuild_with_problems_writes_no_data(ingest_env, monkeypatch):
+    make_wtf(ingest_env.wtf.parent, VIAL)   # an existing override line: no candidate build in finish
+    gen = generated(ingest_env)
+    problem = Problem("MISMATCH", "Vendor.3372.price", "MISMATCH Vendor.3372.price: test problem", {}, None)
+    monkeypatch.setattr(run_mod.build_mod, "build", lambda **kw: BuildResult({}, [problem], [], "x", {}, "wago"))
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed: MISMATCH Vendor.3372.price: test problem" in report
+    assert generated(ingest_env) == gen and "VERIFY failed: stale data:" in report
+
+
+def test_verify_error_becomes_one_line(ingest_env, monkeypatch):
+    make_wtf(ingest_env.wtf.parent, [])
+
+    def verify(*a):
+        raise GenError("Data/Overrides.lua: bad line")
+
+    monkeypatch.setattr(run_mod.build_mod, "verify", verify)
+    assert run_mod._verify(ingest_env) == ["Data/Overrides.lua: bad line"]
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD not needed" in report and "VERIFY failed: Data/Overrides.lua: bad line" in report
+
+
+def test_signoff_is_not_a_follow_up(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [])
+    run_ingest(ingest_env, "m1")
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert "- M1 follow-up: row 9a-c First crate (open)" in md and "row 10 Sign-off" not in md

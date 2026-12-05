@@ -16,13 +16,13 @@ from . import checklist_lua, markdown
 from .context import Context
 from .edits import DELETE_TEXT, Editor
 from .evidence import Archive, collect, record_order
-from .model import Verdict, combine
+from .model import Verdict
 
 EVIDENCE_LETTERS = ("A", "B", "C", "D", "E")
 REBUILD_PREFIXES = ("stale data:", "stamp mismatch:", "missing generated file:")
 MD_LABEL = "docs/checklists/{milestone}.md"
 LUA_LABEL = "dev/!ForevernomicsDev/Checklist.lua"
-SKIPPED_ROW = "10"   # its judge is a placeholder; mod.finish sets it
+SIGNOFF_ROW = "10"   # its judge is a placeholder; mod.finish sets it; never a follow-up
 
 
 @dataclass(frozen=True)
@@ -129,28 +129,38 @@ def _blocks(mod, verdicts: dict[str, Verdict], ledger: dict[str, dict]) -> dict[
             findings += [f"- {t}" for t in v.findings]
             carried += [f"- {t}" for t in v.carried]
     for row in mod.ROWS:
-        status = verdicts[row.id].status if row.id in verdicts else "open"
-        if status in ("open", "unattributed", "needs you"):
+        status = _status(verdicts, row.id)
+        if row.id != SIGNOFF_ROW and status in ("open", "unattributed", "needs you"):
             carried.append(f"- M1 follow-up: row {row.id} {row.label} ({status})")
     blocks["findings"] = _dedup(findings)
     blocks["carried"] = _dedup(carried)
     return blocks
 
 
-def _update_md(paths: IngestPaths, mod, ctx: Context, verdicts: dict[str, Verdict], ledger: dict[str, dict]) -> bool:
-    path = paths.checklist_md
+def _read_md(path: Path) -> str:
+    """The checklist text with its line endings kept (never text mode: that turns CRLF into LF)."""
     try:
         text = path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as e:
         raise GenError(f"{path}: cannot read: {e}") from e
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         raise GenError(f"{path}: starts with a UTF-8 BOM; save it as UTF-8 without BOM")
-    status = {r.id: (verdicts[r.id].status if r.id in verdicts else "open") for r in mod.ROWS}
+    return text
+
+
+def _status(verdicts: dict[str, Verdict], row_id: str) -> str:
+    v = verdicts.get(row_id)
+    return v.status if v is not None else "open"
+
+
+def _update_md(paths: IngestPaths, text: str, mod, ctx: Context, verdicts: dict[str, Verdict],
+               ledger: dict[str, dict]) -> bool:
+    status = {r.id: _status(verdicts, r.id) for r in mod.ROWS}
     cells = {rid: markdown.cell_text(s, ctx.build) for rid, s in status.items()}
     for parent, children in mod.MD_PARENTS.items():
         cells[parent] = markdown.cell_text(_parent_status([status[c] for c in children]), ctx.build)
     new = markdown.update(text, cells=cells, header=_header(ctx, paths.data), blocks=_blocks(mod, verdicts, ledger))
-    return markdown.write_if_changed(path, new)
+    return markdown.write_if_changed(paths.checklist_md, new)
 
 
 def _write_lua(path: Path, text: str) -> bool:
@@ -184,20 +194,20 @@ def _generated(data_dir: Path) -> dict[str, bytes | None]:
 
 def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     mod = checks.load(milestone)
+    md_text = _read_md(paths.checklist_md)   # a missing or BOM checklist fails before anything is written
 
     # 1. evidence
     evidence_path = Path(paths.state) / "evidence.json"
     archive = Archive.load(evidence_path)
     new_keys = archive.merge(collect(paths.wtf))
-    if new_keys or not evidence_path.exists():
-        archive.save()
+    archive.save()
     records = archive.records
     by_key = {r["key"]: r for r in records}
     new = sorted((by_key[k] for k in new_keys), key=record_order)
 
     # 2. judge
     ctx = Context.load(records, paths.data, paths.hand)
-    verdicts: dict[str, Verdict] = {r.id: r.judge(ctx) for r in mod.ROWS if r.id != SKIPPED_ROW}
+    verdicts: dict[str, Verdict] = {r.id: r.judge(ctx) for r in mod.ROWS if r.id != SIGNOFF_ROW}
 
     # 3. edits
     ed = Editor(ctx, paths, Path(paths.state) / "applied.json")
@@ -226,12 +236,11 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
             if v is not None:
                 v.status = "needs you"
                 _append(v, f"BUILD failed: {finish_error}; run ingest again after fixing the cache")
-    else:
-        for rid, text in ed.dropped:
-            v = verdicts.get(rid)
-            if v is not None:
-                v.status = "needs you"
-                _append(v, text)
+    for rid, text in ed.dropped:
+        v = verdicts.get(rid)
+        if v is not None:
+            v.status = "needs you"
+            _append(v, text)
     mod.finish(ctx, verdicts)
 
     build_failed = finish_error is not None
@@ -262,7 +271,11 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     verify_line = "VERIFY ok" if not post else "VERIFY failed: " + "; ".join(post)
 
     # 5. checklist markdown, 6. Checklist.lua
-    md_written = _update_md(paths, mod, ctx, verdicts, ed.ledger)
+    md_error: str | None = None
+    try:
+        md_written = _update_md(paths, md_text, mod, ctx, verdicts, ed.ledger)
+    except GenError as e:
+        md_written, md_error = False, str(e)
     lua_written = _write_lua(Path(paths.checklist_lua),
                              checklist_lua.render(milestone, list(mod.ROWS), verdicts, mod.watch(ctx), ctx.build))
 
@@ -274,7 +287,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
         head += f" ({len(foreign)} from build {builds}, reported only)"
     lines = [head]
     for row in mod.ROWS:
-        v = verdicts.get(row.id) or Verdict(combine([]), "")
+        v = verdicts.get(row.id) or Verdict("open", "")
         text = f"{row.label}: {v.note}" if v.note else row.label
         lines.append(f"{v.status.upper():<12} {row.id:<5} {text}")
     errors = [r for r in new if r.get("kind") == "error"]
@@ -289,10 +302,12 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     lines.append("CHANGED " + (", ".join(_dedup(labels)) if labels else "nothing"))
     lines.append(build_line)
     lines.append(verify_line)
+    if md_error is not None:
+        lines.append(f"MD failed: {md_error}")
     report = "\n".join(lines)
     state = Path(paths.state)
     state.mkdir(parents=True, exist_ok=True)
     with open(state / "last-report.txt", "w", encoding="utf-8", newline="\n") as f:
         f.write(report + "\n")
-    code = 3 if (errors or build_failed or post) else 0
+    code = 3 if (errors or build_failed or post or md_error is not None) else 0
     return code, report

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from gendata.checks import m1
-from gendata.ingest.markdown import cell_text, update, write_if_changed
+from gendata.ingest.markdown import _cells, cell_text, update, write_if_changed
 from gendata.model import GenError
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,7 +41,7 @@ def test_missing_marker_is_named():
 
 
 def test_pipe_in_cell_is_escaped_and_other_rows_kept():
-    out = update(SAMPLE, cells={"4": "a | b", "99": "z"}, header={}, blocks={})
+    out = update(SAMPLE, cells={"4": "a | b"}, header={}, blocks={})
     assert "| 4 | a | b | a \\| b |" in out
     assert out.replace("| 4 | a | b | a \\| b |", "| 4 | a | b | not yet |") == SAMPLE
 
@@ -82,6 +82,44 @@ def test_real_checklist_has_every_marker_and_row():
     for row in m1.ROWS:
         assert re.search(rf"^\| {re.escape(row.id)} \|", text, re.M), row.id
     assert "How to fill `seen`" not in text and "(paste here)" not in text and "seen = {" not in text
+
+
+def test_block_entry_with_line_break_is_flattened():
+    out = update(SAMPLE.replace("\n", "\r\n"), cells={}, header={}, blocks={"findings": ["- a\nb", ""]})
+    assert "\n" not in out.replace("\r\n", "")
+    assert "<!-- devwatch:findings -->\r\n- a\r\nb\r\n\r\n<!-- /devwatch:findings -->" in out
+
+
+def test_backslash_pipe_value_round_trips():
+    val = "x" + chr(92) + "|y"
+    once = update(SAMPLE, cells={"4": val}, header={}, blocks={})
+    twice = update(once, cells={"4": val}, header={}, blocks={})
+    assert once == twice
+    row = [x for x in once.splitlines() if x.startswith("| 4 |")][0]
+    assert len(_cells(row)) == 6
+
+
+def test_newlines_in_cell_and_header_become_spaces():
+    out = update(SAMPLE, cells={"4": "a\r\nb\nc"}, header={"- Client build (record from step 2):": "p\nq"}, blocks={})
+    assert "| 4 | a | b | a b c |" in out and "- Client build (record from step 2): p q\n" in out
+
+
+def test_cells_ignore_lines_inside_blocks():
+    text = SAMPLE.replace("old\n", "| 4 | a | b | keep |\n- Client build (record from step 2): keep\n")
+    out = update(text, cells={"4": "new"}, header={"- Client build (record from step 2):": "h"}, blocks={})
+    assert "| 4 | a | b | keep |\n- Client build (record from step 2): keep\n" in out
+    assert "| 4 | a | b | new |" in out
+
+
+def test_unmatched_keys_are_named():
+    with pytest.raises(GenError, match="'99'.*'- Nope:'"):
+        update(SAMPLE, cells={"99": "z"}, header={"- Nope:": "v"}, blocks={})
+
+
+def test_block_uses_start_marker_line_ending():
+    text = SAMPLE.replace("<!-- devwatch:findings -->\n", "<!-- devwatch:findings -->\r\n")
+    out = update(text, cells={}, header={}, blocks={"findings": ["- a"]})
+    assert "<!-- devwatch:findings -->\r\n- a\r\n<!-- /devwatch:findings -->" in out
 
 
 def test_real_checklist_updates_every_row():

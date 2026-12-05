@@ -11,7 +11,6 @@ from gendata.model import GenError
 
 from .model import Status
 
-_CELL_SPLIT = re.compile(r"(?<!\\)\|")
 
 _CELLS: dict[str, str] = {
     "open": "not yet",
@@ -36,37 +35,74 @@ def _split(line: str) -> tuple[str, str]:
     return body, line[len(body):]
 
 
+def _flat(value: str) -> str:
+    return value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+
+
+def _cells(body: str) -> list[str]:
+    """Split on pipes that are not escaped (a pipe after an odd number of backslashes is escaped)."""
+    parts: list[str] = []
+    cur: list[str] = []
+    slashes = 0
+    for ch in body:
+        if ch == "|" and slashes % 2 == 0:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        slashes = slashes + 1 if ch == "\\" else 0
+    parts.append("".join(cur))
+    return parts
+
+
 def _set_last_cell(body: str, value: str) -> str:
-    parts = _CELL_SPLIT.split(body)
-    parts[-2] = " " + value.replace("|", "\\|") + " "
+    parts = _cells(body)
+    parts[-2] = " " + _flat(value).replace("\\", "\\\\").replace("|", "\\|") + " "
     return "|".join(parts)
 
 
 def _first_cell(body: str) -> str | None:
     if not body.startswith("|"):
         return None
-    parts = _CELL_SPLIT.split(body)
+    parts = _cells(body)
     if len(parts) < 3 or parts[-1].strip():
         return None
     return parts[1].strip()
 
 
+_MARK = re.compile(r"<!-- (/?)devwatch:([^ ]+) -->")
+
+
 def update(text: str, *, cells: dict[str, str], header: dict[str, str], blocks: dict[str, list[str]]) -> str:
-    """Set Result cells, header lines and the generated blocks between `devwatch` markers."""
+    """Set Result cells, header lines and the generated blocks between `devwatch` markers.
+
+    Cells and headers are changed only outside the marker pairs. A key that matches no line is an error.
+    """
     nl = "\r\n" if "\r\n" in text else "\n"
-    lines = text.splitlines(keepends=True)
     out: list[str] = []
-    for line in lines:
+    inside: str | None = None
+    seen_cells: set[str] = set()
+    seen_header: set[str] = set()
+    for line in text.splitlines(keepends=True):
         body, end = _split(line)
-        key = _first_cell(body)
-        if key is not None and key in cells:
-            body = _set_last_cell(body, cells[key])
-        else:
-            for prefix, value in header.items():
-                if body.startswith(prefix):
-                    body = prefix + " " + value
-                    break
+        m = _MARK.fullmatch(body.strip())
+        if m:
+            inside = None if m.group(1) else m.group(2)
+        elif inside is None:
+            key = _first_cell(body)
+            if key is not None and key in cells:
+                body = _set_last_cell(body, cells[key])
+                seen_cells.add(key)
+            else:
+                for prefix, value in header.items():
+                    if body.startswith(prefix):
+                        body = prefix + " " + _flat(value)
+                        seen_header.add(prefix)
+                        break
         out.append(body + end)
+    missing = [k for k in cells if k not in seen_cells] + [k for k in header if k not in seen_header]
+    if missing:
+        raise GenError("checklist: no line matches " + ", ".join(repr(k) for k in missing))
     for name, block in blocks.items():
         start, stop = f"<!-- devwatch:{name} -->", f"<!-- /devwatch:{name} -->"
         bodies = [_split(x)[0].strip() for x in out]
@@ -76,9 +112,14 @@ def update(text: str, *, cells: dict[str, str], header: dict[str, str], blocks: 
         if stop not in bodies[i + 1:]:
             raise GenError(f"checklist: marker {stop} missing")
         j = bodies.index(stop, i + 1)
+        end = _split(out[i])[1] or nl
         if not _split(out[i])[1]:
-            out[i] += nl
-        out[i + 1:j] = [x + nl for x in block]
+            out[i] += end
+        new: list[str] = []
+        for entry in block:
+            for part in (entry.splitlines() or [""]):
+                new.append(part + end)
+        out[i + 1:j] = new
     return "".join(out)
 
 

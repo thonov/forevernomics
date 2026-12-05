@@ -33,7 +33,8 @@ describe("Helper bootstrap", function()
     local r = ns.Store.db.records[1]
     assert.equals("session", r.kind)
     assert.equals("5000-1", r.id)
-    assert.same({ helper = "0.1.0", fnLoaded = true, fnVersion = "0.2.0", firstLoaded = true }, r.data)
+    assert.same({ helper = "0.1.0", fnLoaded = true, fnVersion = "0.2.0", firstLoaded = true, errorCapture = true },
+                r.data)
   end)
 
   it("registers /fnd", function()

@@ -170,7 +170,7 @@ local function onAHShow()
   currentAH = loc
   ns.Store.Add("ah", loc)
   ns.API.After(Recorders.AH_PROBE_DELAY, function()
-    if currentAH == loc and ns.Actions then ns.Actions.RunSlash("probe ah") end
+    if currentAH == loc and ns.Actions then ns.Actions.RunSlash("probe ah", { keepLast = true }) end
   end)
 end
 

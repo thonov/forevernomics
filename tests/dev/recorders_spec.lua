@@ -208,7 +208,10 @@ describe("AH recorder", function()
   it("records the AH and runs the AH probe a second later", function()
     local ns, fake = boot({ location = LOC })
     local calls = {}
-    ns.Actions = { RunSlash = function(args) calls[#calls + 1] = args end }
+    ns.Actions = { RunSlash = function(args, opts)
+      calls[#calls + 1] = args
+      assert.same({ keepLast = true }, opts) -- the user's last Run stays in "Last output"
+    end }
     fake.ctl.fire("AUCTION_HOUSE_SHOW")
     local recs = kind(ns, "ah")
     assert.equal(1, #recs)

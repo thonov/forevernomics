@@ -102,12 +102,30 @@ function FakeDevAPI.new(state)
   end
   fake.SafeString = safeString
   -- Chains like API.lua: onError (and its arguments) under pcall, then the previous handler, always.
+  -- s.blockErrorHandler: seterrorhandler is a no-op (as BugGrabber makes it), the handler is never set.
+  local installed
   function fake.InstallErrorHandler(onError)
+    if s.blockErrorHandler then return end
     local prev = errorHandler
     errorHandler = function(msg, ...)
       pcall(function() onError(safeString(msg), s.stack) end)
       return prev(msg, ...)
     end
+    installed = errorHandler
+  end
+  function fake.ErrorCaptureActive() return installed ~= nil and errorHandler == installed end
+  -- Another addon sets its own error handler (it does not chain).
+  function ctl.replaceHandler(fn) errorHandler = fn end
+  -- s.bugGrabber: BugGrabber is loaded; ctl.bugGrabbed(err) is its "BugGrabber_BugGrabbed" callback.
+  local grabbed = {}
+  function fake.HookBugGrabber(fn)
+    if not s.bugGrabber then return false end
+    grabbed[#grabbed + 1] = fn
+    return true
+  end
+  function ctl.bugGrabbed(err)
+    if type(err) ~= "table" then return end
+    for _, fn in ipairs(grabbed) do pcall(fn, safeString(err.message), safeString(err.stack or "")) end
   end
   function fake.Stack() return s.stack end
   function fake.ReportError(msg) pcall(errorHandler, msg) end

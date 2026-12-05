@@ -10,3 +10,21 @@ ns.API.InstallErrorHandler(function(msg, stack)
   if ns.forwardingError then return end
   ns.Store.AddError(msg, stack)
 end)
+
+ns.NO_CAPTURE = "error capture is not active (another addon such as BugGrabber owns the error handler)"
+
+-- BugGrabber (loaded before the helper) keeps the error handler to itself; its callback still hands the
+-- helper each error. While the helper's own handler is active, it already recorded the error.
+local function onGrabbed(msg, stack)
+  if ns.forwardingError or ns.API.ErrorCaptureActive() then return end
+  ns.Store.AddError(msg, stack)
+end
+
+ns.bugGrabberHooked = false
+
+-- Called at file load and again at PLAYER_LOGIN (Init.lua); registers the callback once.
+function ns.HookBugGrabber()
+  if not ns.bugGrabberHooked then ns.bugGrabberHooked = ns.API.HookBugGrabber(onGrabbed) == true end
+end
+
+ns.HookBugGrabber()

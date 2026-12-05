@@ -38,6 +38,15 @@ describe("actions", function()
     assert.same({ args = "probe ah", ok = true, lines = { "one", "two" } }, ns.Actions.last)
   end)
 
+  it("keeps the last output for a run with keepLast", function()
+    local ns, fake
+    ns, fake = boot({ fnSlash = function(args) fake.ctl.chat("ran " .. args) end })
+    ns.Actions.RunSlash("version")
+    ns.Actions.RunSlash("probe ah", { keepLast = true })
+    assert.same({ args = "version", ok = true, lines = { "ran version" } }, ns.Actions.last)
+    assert.same({ "ran probe ah" }, last(ns, "slash").data.lines)
+  end)
+
   it("installs the chat hook on its first run only", function()
     local ns, fake = boot({ fnSlash = function() end })
     assert.equals(0, fake.ctl.chatHooks)

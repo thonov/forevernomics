@@ -61,6 +61,102 @@ describe("Error capture", function()
     assert.equals("again", prevCalls[3])
   end)
 
+  it("knows whether its handler is still the game's", function()
+    local ns, fake = dev.boot({ now = 5000 })
+    assert.is_true(ns.API.ErrorCaptureActive())
+    fake.ctl.replaceHandler(function() end) -- a later addon sets its own handler
+    assert.is_false(ns.API.ErrorCaptureActive())
+  end)
+
+  it("records errorCapture in the session and a helper error when it is not active", function()
+    local ns, fake = dev.boot({ now = 5000, blockErrorHandler = true }) -- BugGrabber's no-op seterrorhandler
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake.ctl.fire("PLAYER_LOGIN")
+    local r = ns.Store.db.records[1]
+    assert.equals("session", r.kind)
+    assert.is_false(r.data.errorCapture)
+    local errors = ns.Store.db.errors
+    assert.equals(1, #errors)
+    assert.equals("error capture is not active (another addon such as BugGrabber owns the error handler)",
+                  errors[1].msg)
+    local ns2, fake2 = dev.boot({ now = 5000 })
+    fake2.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake2.ctl.fire("PLAYER_LOGIN")
+    assert.is_true(ns2.Store.db.records[1].data.errorCapture)
+    assert.equals(0, #ns2.Store.db.errors)
+  end)
+
+  it("checks again at login: an addon loaded later may own the handler", function()
+    local ns, fake = dev.boot({ now = 5000 })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake.ctl.replaceHandler(function() end)
+    fake.ctl.fire("PLAYER_LOGIN")
+    assert.is_false(ns.Store.db.records[1].data.errorCapture)
+    assert.equals(1, #ns.Store.db.errors)
+  end)
+
+  it("records BugGrabber's errors while its own handler is not active", function()
+    local ns, fake = dev.boot({ now = 5000, blockErrorHandler = true, bugGrabber = true })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake.ctl.bugGrabbed({ message = MSG, stack = "bg stack" })
+    fake.ctl.bugGrabbed("not an error object")
+    local e = ns.Store.db.errors[1]
+    assert.equals(1, #ns.Store.db.errors)
+    assert.equals(MSG, e.msg)
+    assert.equals("bg stack", e.stack)
+  end)
+
+  it("ignores BugGrabber's copy of an error its own handler recorded", function()
+    local ns, fake = dev.boot({ now = 5000, bugGrabber = true })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake.ctl.raise(MSG)
+    fake.ctl.bugGrabbed({ message = MSG, stack = "bg stack" })
+    assert.equals(1, #ns.Store.db.errors)
+    assert.equals(1, ns.Store.db.errors[1].count)
+  end)
+
+  it("hooks BugGrabber at login when it was not there at load", function()
+    local ns, fake = dev.boot({ now = 5000, blockErrorHandler = true })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    fake.ctl.state.bugGrabber = true
+    fake.ctl.fire("PLAYER_LOGIN")
+    fake.ctl.bugGrabbed({ message = MSG, stack = "bg stack" })
+    assert.equals(MSG, ns.Store.db.errors[2].msg)
+  end)
+
+  it("API.lua: capture state and the BugGrabber callback", function()
+    local current = function() end
+    local callbacks = {}
+    local globals = {
+      geterrorhandler = function() return current end,
+      seterrorhandler = function(fn) current = fn end,
+      debugstack = function() return "game stack" end,
+      issecretvalue = function() return false end,
+    }
+    local env = require("helpers.sandbox").new({ globals = globals })
+    local ns = require("helpers.addon").load({ files = { "API.lua" }, dir = dev.DIR, name = dev.NAME, env = env })
+    assert.is_false(ns.API.ErrorCaptureActive())
+    assert.is_false(ns.API.HookBugGrabber(function() end)) -- no BugGrabber
+    ns.API.InstallErrorHandler(function() end)
+    assert.is_true(ns.API.ErrorCaptureActive())
+    current = function() end
+    assert.is_false(ns.API.ErrorCaptureActive())
+
+    env.BugGrabber = { RegisterCallback = function(owner, event, fn)
+      callbacks[#callbacks + 1] = { owner = owner, event = event, fn = fn }
+    end }
+    local seen = {}
+    assert.is_true(ns.API.HookBugGrabber(function(msg, stack) seen[#seen + 1] = { msg, stack } end))
+    assert.equals(1, #callbacks)
+    assert.equals("BugGrabber_BugGrabbed", callbacks[1].event)
+    callbacks[1].fn("BugGrabber_BugGrabbed", { message = "boom", stack = "s" })
+    callbacks[1].fn("BugGrabber_BugGrabbed", "not a table")
+    callbacks[1].fn("BugGrabber_BugGrabbed", { message = "no stack" })
+    assert.same({ { "boom", "s" }, { "no stack", "" } }, seen)
+    env.BugGrabber = { RegisterCallback = function() error("broken", 0) end }
+    assert.is_false(ns.API.HookBugGrabber(function() end))
+  end)
+
   it("notes whether Forevernomics was loaded first", function()
     local ns = dev.boot({ fnLoadedAtStart = true })
     assert.is_false(ns.firstLoaded)

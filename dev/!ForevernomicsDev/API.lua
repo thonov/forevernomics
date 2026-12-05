@@ -93,16 +93,42 @@ end
 
 -- Chains onto the current error handler: onError(msg, stack) runs under pcall (its arguments too), then
 -- the previous handler always gets the original arguments.
+local installedHandler -- the helper's handler, once handed to seterrorhandler
+
 function API.InstallErrorHandler(onError)
   safe(function()
     local prev = geterrorhandler()
-    seterrorhandler(function(msg, ...)
+    local handler = function(msg, ...)
       -- Level 4 starts at the erroring frame: 1 is this closure, 2 is pcall (a C frame counts as a
       -- level), 3 is the handler the client called, 4 is where the error was raised.
       pcall(function() onError(safeString(msg), safeString(debugstack(4))) end)
       return prev(msg, ...)
-    end)
+    end
+    installedHandler = handler
+    seterrorhandler(handler)
   end)
+end
+
+-- True when the game's current error handler is the helper's. BugGrabber (loaded before the helper)
+-- turns seterrorhandler into a no-op, and an addon loaded later may set its own handler.
+function API.ErrorCaptureActive()
+  return safe(function() return installedHandler ~= nil and geterrorhandler() == installedHandler end) == true
+end
+
+local BUGGRABBER_OWNER = {} -- the callback owner CallbackHandler keys the registration by
+
+-- With BugGrabber loaded, fn(msg, stack) gets each error it grabs (its "BugGrabber_BugGrabbed" callback,
+-- whose error object has .message and .stack). Returns true when the callback was registered.
+function API.HookBugGrabber(fn)
+  return safe(function()
+    local bg = BugGrabber
+    if type(bg) ~= "table" or type(bg.RegisterCallback) ~= "function" then return false end
+    bg.RegisterCallback(BUGGRABBER_OWNER, "BugGrabber_BugGrabbed", function(_, err)
+      if type(err) ~= "table" then return end
+      pcall(function() fn(safeString(err.message), safeString(err.stack or "")) end)
+    end)
+    return true
+  end) == true
 end
 
 -- The current call stack as text, or nil. level counts as for debugstack from API.Stack's caller; the

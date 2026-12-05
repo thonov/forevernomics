@@ -115,9 +115,13 @@ end)
 
 Init.On("PLAYER_LOGIN", function()
   local API = ns.API
+  ns.HookBugGrabber()
+  -- Checked now, not only at load: an addon loaded after the helper may have set its own handler.
+  local capture = API.ErrorCaptureActive() == true
   ns.Store.Add("session", {
     helper = API.GetHelperVersion(), fnLoaded = API.IsFnLoaded(), fnVersion = API.GetFnVersion(),
-    firstLoaded = ns.firstLoaded,
+    firstLoaded = ns.firstLoaded, errorCapture = capture,
   })
+  if not capture then ns.Store.AddError(ns.NO_CAPTURE, "") end
   ns.Recorders.Start()
 end)

@@ -30,8 +30,9 @@ files["Core/API.lua"] = {
 -- dev/!ForevernomicsDev/API.lua is the only helper file that touches game globals; the others stay pure.
 files["dev/!ForevernomicsDev/API.lua"] = {
   read_globals = {
-    "C_AddOns", "C_AuctionHouse", "C_CurrencyInfo", "C_Item", "C_Map", "C_MerchantFrame", "C_Reputation",
-    "C_SpellBook", "C_Timer", "C_TradeSkillUI", "CreateFrame", "DEFAULT_CHAT_FRAME", "Enum", "GetBuildInfo",
+    "BugGrabber", "C_AddOns", "C_AuctionHouse", "C_CurrencyInfo", "C_Item", "C_Map", "C_MerchantFrame",
+    "C_Reputation", "C_SpellBook", "C_Timer", "C_TradeSkillUI", "CreateFrame", "DEFAULT_CHAT_FRAME", "Enum",
+    "GetBuildInfo",
     "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxNumItems", "GetMerchantItemID",
     "GetMerchantNumItems", "GetMoney", "GetRealmName", "GetRealZoneText", "GetServerTime", "GetSubZoneText",
     "GetZoneText", "UIParent", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "hooksecurefunc",

@@ -15,10 +15,12 @@ local function onChat(text)
   if capture then capture[#capture + 1] = (ns.API.SafeString(text):gsub("||", "|")) end
 end
 
--- RunSlash(args) -> lines: the chat lines shown while /fn <args> ran. The chat hook goes in on the first
--- run, not at load, so a run right after ADDON_LOADED works too. An error /fn throws is stored with its
+-- RunSlash(args, opts?) -> lines: the chat lines shown while /fn <args> ran. The chat hook goes in on the
+-- first run, not at load, so a run right after ADDON_LOADED works too. An error /fn throws is stored with its
 -- stack (row 1 judges Forevernomics' load errors) and forwarded to the game, as the dispatcher does.
-function Actions.RunSlash(args)
+-- opts.keepLast: the run is recorded but Actions.last (the copy box's "Last output") stays the user's last
+-- Run (the AH auto-probe passes it).
+function Actions.RunSlash(args, opts)
   local API = ns.API
   if not hooked then hooked = API.HookChat(onChat) == true end
   local outer = capture
@@ -34,7 +36,7 @@ function Actions.RunSlash(args)
     pcall(API.ReportError, err)
     ns.forwardingError = false
   end
-  Actions.last = data
+  if not (type(opts) == "table" and opts.keepLast) then Actions.last = data end
   ns.Store.Add("slash", data)
   return lines
 end

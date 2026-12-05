@@ -133,7 +133,7 @@ describe("/fnd", function()
     slash(fake, "copy")
     assert.same({ table.concat({
       "session 5000 (since the last /reload): 2 records, 0 errors",
-      'session {firstLoaded=true,fnLoaded=false,fnVersion="0.1.0",helper="0.1.0"}',
+      'session {errorCapture=true,firstLoaded=true,fnLoaded=false,fnVersion="0.1.0",helper="0.1.0"}',
       'answer {choice="can",row="6",subject="264136"}',
     }, "\n") }, fake.ctl.panel.copies)
   end)

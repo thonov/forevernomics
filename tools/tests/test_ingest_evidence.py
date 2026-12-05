@@ -24,10 +24,10 @@ def test_collect_reads_both_files():
     kinds = sorted(r["kind"] for r in recs)
     assert kinds == ["answer", "change", "error", "probe", "probe", "session"]
     probe = next(r for r in recs if r["kind"] == "probe")
-    assert (probe["char"], probe["realm"], probe["build"], probe["faction"]) == ("Thon", "Realm", "1.60.1.71139", "Horde")
+    assert (probe["char"], probe["realm"], probe["build"], probe["faction"]) == ("Thon", "Realm", "1.60.1.71309", "Horde")
     assert probe["id"] is None and probe["session"] is None
     ans = next(r for r in recs if r["kind"] == "answer")
-    assert ans["key"] == "Thon-Realm|1796100000-3" and ans["session"] == 1796100000 and ans["build"] == "1.60.1.71139"
+    assert ans["key"] == "Thon-Realm|1796100000-3" and ans["session"] == 1796100000 and ans["build"] == "1.60.1.71309"
     assert ans["data"] == {"row": "6", "subject": "264136", "choice": "can"}
     err = next(r for r in recs if r["kind"] == "error")
     assert err["key"] == "err|1796100000-e1" and err["session"] == 1796100000 and err["char"] is None

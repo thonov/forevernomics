@@ -4,7 +4,7 @@ ForevernomicsChar = {
 			["t"] = 1796078294,
 			["lines"] = {
 				"FN BEGIN t=1796078294 v=0.1.0 args=\"\"",
-				"FN P00 build=1.60.1.71139 iface=16001 tocIface=16001 project=18 camelot=18 forever=true secretAPI=true",
+				"FN P00 build=1.60.1.71309 iface=16001 tocIface=16001 project=18 camelot=18 forever=true secretAPI=true",
 				"FN P02 264011=pending 262888=pending 262889=pending 262890=pending 248682=pending",
 				"FN P05 region=3 regionName=EU realm=\"\" norm=\"\" realmID=0 hardcore=false selfFound=false warMode=false",
 				"FN P06 dropEvent=AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED exists=true",
@@ -24,7 +24,7 @@ ForevernomicsChar = {
 			["t"] = 1796078743,
 			["lines"] = {
 				"FN BEGIN t=1796078743 v=0.1.0 args=\"\"",
-				"FN P00 build=1.60.1.71139 iface=16001 tocIface=16001 project=18 camelot=18 forever=true secretAPI=true",
+				"FN P00 build=1.60.1.71309 iface=16001 tocIface=16001 project=18 camelot=18 forever=true secretAPI=true",
 				"FN P02 264011=false 262888=true 262889=true 262890=true 248682=true",
 				"FN P05 region=3 regionName=EU realm=\"\" norm=\"\" realmID=0 hardcore=false selfFound=false warMode=false",
 				"FN P06 dropEvent=AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED exists=true",

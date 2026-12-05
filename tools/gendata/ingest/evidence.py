@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -127,6 +128,8 @@ class Archive:
             return cls(path)
         try:
             doc = json.loads(read_text(path))
+        except OSError as e:
+            raise GenError(f"{path}: cannot read ({e})") from e
         except json.JSONDecodeError as e:
             raise GenError(f"{path}: not valid JSON ({e})") from e
         if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("records"), dict):
@@ -138,13 +141,14 @@ class Archive:
         for r in records:
             k = r["key"]
             if k not in self._by_key:
-                self._by_key[k] = r
+                self._by_key[k] = json.loads(json.dumps(r))
                 new.append(k)
         return new
 
     @property
     def records(self) -> list[dict]:
-        return sorted(self._by_key.values(), key=lambda r: (r["t"], r["key"]))
+        ordered = sorted(self._by_key.values(), key=lambda r: (r["t"] is None, r["t"] or 0, r["key"]))
+        return [json.loads(json.dumps(r)) for r in ordered]
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

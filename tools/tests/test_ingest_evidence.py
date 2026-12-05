@@ -1,3 +1,5 @@
+import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -40,7 +42,12 @@ def test_archive_merge_is_append_only(tmp_path):
     b = Archive.load(tmp_path / "evidence.json")
     assert b.merge(recs) == []
     changed = dict(recs[0], data={"other": 1})
-    assert b.merge([changed]) == [] and b.records[0]["data"] != {"other": 1}
+    assert b.merge([changed]) == []
+    kept = {r["key"]: r for r in b.records}[recs[0]["key"]]
+    assert kept["data"] == recs[0]["data"]
+    b.save()
+    kept = {r["key"]: r for r in Archive.load(tmp_path / "evidence.json").records}[recs[0]["key"]]
+    assert kept["data"] == recs[0]["data"]
 
 
 def test_unreadable_file_is_named(tmp_path):
@@ -49,3 +56,58 @@ def test_unreadable_file_is_named(tmp_path):
     p.write_text("ForevernomicsDevDB = f()", encoding="utf-8")
     with pytest.raises(GenError, match=r"!ForevernomicsDev\.lua:1: "):
         collect(tmp_path / "WTF")
+
+
+HELPER = "WTF/Account/ACC/SavedVariables/!ForevernomicsDev.lua"
+
+CHANGE = (
+    'ForevernomicsDevDB = {\n\t["records"] = {\n\t\t{\n\t\t\t["id"] = "1-1",\n\t\t\t["session"] = 1,\n'
+    '\t\t\t["kind"] = "change",\n\t\t\t["t"] = 5,\n\t\t\t["char"] = "Thon",\n\t\t\t["realm"] = "Realm",\n'
+    '\t\t\t["faction"] = "Horde",\n\t\t\t["build"] = "b",\n\t\t\t["data"] = {\n'
+    '\t\t\t\t["items"] = {\n\t\t\t\t\t[2840] = 3,\n\t\t\t\t},\n\t\t\t},\n\t\t}, -- [1]\n\t},\n}\n'
+)
+BARE_ERROR = (
+    'ForevernomicsDevDB = {\n\t["errors"] = {\n\t\t{\n\t\t\t["id"] = "1-e1",\n\t\t\t["session"] = 1,\n'
+    '\t\t\t["t"] = 2,\n\t\t\t["build"] = "b",\n\t\t\t["msg"] = "m",\n\t\t},\n\t},\n}\n'
+)
+
+
+def _wtf_with(tmp_path, helper_text):
+    shutil.copytree(FIX / "devwatch" / "WTF", tmp_path / "WTF")
+    (tmp_path / HELPER).write_text(helper_text, encoding="utf-8", newline="\n")
+    return tmp_path / "WTF"
+
+
+def test_fresh_records_equal_archived_copy(tmp_path):
+    recs = collect(_wtf_with(tmp_path, CHANGE))
+    ch = next(r for r in recs if r["kind"] == "change")
+    assert ch["data"] == {"items": {"2840": 3}}
+    a = Archive.load(tmp_path / "e.json")
+    a.merge(recs)
+    a.save()
+    saved = {r["key"]: r for r in Archive.load(tmp_path / "e.json").records}
+    assert all(saved[r["key"]] == r for r in recs)
+
+
+def test_error_defaults(tmp_path):
+    err = next(r for r in collect(_wtf_with(tmp_path, BARE_ERROR)) if r["kind"] == "error")
+    assert err["data"] == {"msg": "m", "stack": "", "count": 1}
+
+
+def test_probe_key_and_line_count():
+    probes = [r for r in collect(FIX / "devwatch" / "WTF") if r["kind"] == "probe"]
+    assert all(re.fullmatch(r"probe\|Thon-Realm\|\d+\|[0-9a-f]{8}", r["key"]) for r in probes)
+    assert [len(r["data"]["lines"]) for r in probes] == [14, 14]
+
+
+def test_probe_run_without_t_sorts_last(tmp_path):
+    wtf = tmp_path / "WTF"
+    shutil.copytree(FIX / "devwatch" / "WTF", wtf)
+    f = next(wtf.glob("Account/*/*/*/SavedVariables/Forevernomics.lua"))
+    text = f.read_text(encoding="utf-8").replace('["t"] = 1796078294,\n', "")
+    f.write_text(text, encoding="utf-8", newline="\n")
+    recs = collect(wtf)
+    assert any(r["t"] is None for r in recs)
+    a = Archive.load(tmp_path / "e.json")
+    a.merge(recs)
+    assert a.records[-1]["t"] is None

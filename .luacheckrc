@@ -1,6 +1,6 @@
 codes = true
 max_line_length = 120
-exclude_files = { ".lua/**", ".luarocks/**", ".install/**", "lua_modules/**", ".venv/**" }
+exclude_files = { ".lua/**", ".luarocks/**", ".install/**", "lua_modules/**", ".venv/**", "tools/tests/fixtures/devwatch/**" }
 ignore = { "212/self", "21[12]/_.*" }
 
 -- Pure layers: luacheck's built-in lua51 std, which carries the 5.1 field lists of string/table/

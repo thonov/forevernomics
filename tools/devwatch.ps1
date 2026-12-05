@@ -17,21 +17,25 @@ function Fail([string]$msg) {
     exit 2
 }
 
-if ($Game) {
+if (-not $Game -and (Test-Path -LiteralPath $SettingsFile)) {
+    $saved = Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json
+    $Game = $saved.game
+    $fromSettings = $true
+}
+if (-not $Game) { Fail 'devwatch: give -Game "<Forever client folder>" once' }
+
+if (-not (Test-Path -LiteralPath (Join-Path $Game 'WTF'))) { Fail "devwatch: no WTF folder in $Game" }
+if (-not (Test-Path -LiteralPath (Join-Path $Game 'Interface\AddOns'))) { Fail "devwatch: no Interface\AddOns folder in $Game" }
+$Game = (Resolve-Path -LiteralPath $Game).ProviderPath
+$Wtf = Join-Path $Game 'WTF'
+$AddOns = Join-Path $Game 'Interface\AddOns'
+
+if (-not $fromSettings) {
     $dir = Split-Path -Parent $SettingsFile
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
     $json = ConvertTo-Json @{ game = $Game }
     [IO.File]::WriteAllText($SettingsFile, $json + "`n", (New-Object Text.UTF8Encoding($false)))
-} elseif (Test-Path -LiteralPath $SettingsFile) {
-    $saved = Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json
-    $Game = $saved.game
 }
-if (-not $Game) { Fail 'devwatch: give -Game "<Forever client folder>" once' }
-
-$Wtf = Join-Path $Game 'WTF'
-$AddOns = Join-Path $Game 'Interface\AddOns'
-if (-not (Test-Path -LiteralPath $Wtf)) { Fail "devwatch: no WTF folder in $Game" }
-if (-not (Test-Path -LiteralPath $AddOns)) { Fail "devwatch: no Interface\AddOns folder in $Game" }
 
 if ($Install) {
     $links = @(
@@ -40,8 +44,8 @@ if ($Install) {
     )
     $bad = $false
     foreach ($l in $links) {
-        if (Test-Path -LiteralPath $l.Link) {
-            $item = Get-Item -LiteralPath $l.Link -Force
+        $item = Get-Item -LiteralPath $l.Link -Force -ErrorAction SilentlyContinue
+        if ($item) {
             $tgt = $null
             if ($item.LinkType -eq 'Junction' -and $item.Target) { $tgt = @($item.Target)[0] }
             if ($tgt -and ($tgt.TrimEnd('\') -ieq $l.Target.TrimEnd('\'))) {
@@ -54,7 +58,7 @@ if ($Install) {
     }
     if ($bad) { exit 2 }
     foreach ($l in $links) {
-        if (-not (Test-Path -LiteralPath $l.Link)) {
+        if (-not (Get-Item -LiteralPath $l.Link -Force -ErrorAction SilentlyContinue)) {
             $answer = Read-Host "Create junction $($l.Link) -> $($l.Target)? [y/N]"
             if ($answer -eq 'y') {
                 New-Item -ItemType Junction -Path $l.Link -Target $l.Target | Out-Null
@@ -68,8 +72,13 @@ if ($Install) {
 function Invoke-Ingest {
     Push-Location $Root
     try {
-        & $Python (Join-Path $Root 'tools\gen_data.py') ingest --wtf $Wtf --milestone m1 | Out-Host
-        $code = $LASTEXITCODE
+        try {
+            & $Python (Join-Path $Root 'tools\gen_data.py') ingest --wtf $Wtf --milestone m1 | Out-Host
+            $code = $LASTEXITCODE
+        } catch {
+            Write-Host "devwatch: cannot run ${Python}: $($_.Exception.Message)"
+            $code = 1
+        }
     } finally {
         Pop-Location
     }
@@ -95,6 +104,8 @@ function Get-Newest {
     }
     return $newest
 }
+
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { }
 
 $lastSeen = Get-Newest
 $code = Invoke-Ingest

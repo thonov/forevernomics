@@ -25,6 +25,40 @@ describe("Error capture", function()
     assert.same({ MSG }, fake.ctl.prevErrors)
   end)
 
+  it("calls the previous handler when the message cannot be printed", function()
+    local ns, fake = dev.boot({ now = 5000 })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    local bad = setmetatable({}, { __tostring = function() error("no text", 0) end })
+    fake.ctl.raise(bad)
+    assert.equals(1, #fake.ctl.prevErrors)
+    assert.equals(bad, fake.ctl.prevErrors[1])
+    assert.equals("<unprintable>", ns.Store.db.errors[1].msg)
+  end)
+
+  it("API.lua chains onto the game's handler even for an unprintable message", function()
+    local current
+    local prevCalls = {}
+    local globals = {
+      geterrorhandler = function() return current end,
+      seterrorhandler = function(fn) current = fn end,
+      debugstack = function() return "game stack" end,
+      issecretvalue = function() return false end,
+    }
+    current = function(msg) prevCalls[#prevCalls + 1] = msg end
+    local ns = require("helpers.addon").load({ files = { "API.lua" }, dir = dev.DIR, name = dev.NAME,
+                                                sandbox = { globals = globals } })
+    local seen = {}
+    ns.API.InstallErrorHandler(function(msg, stack) seen[#seen + 1] = { msg, stack } end)
+    local bad = setmetatable({}, { __tostring = function() error("no text", 0) end })
+    current(bad)
+    current("plain")
+    assert.same({ bad, "plain" }, prevCalls)
+    assert.same({ { "<unprintable>", "game stack" }, { "plain", "game stack" } }, seen)
+    ns.API.InstallErrorHandler(function() error("recorder broke", 0) end)
+    current("again")
+    assert.equals("again", prevCalls[3])
+  end)
+
   it("notes whether Forevernomics was loaded first", function()
     local ns = dev.boot({ fnLoadedAtStart = true })
     assert.is_false(ns.firstLoaded)

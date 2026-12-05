@@ -16,7 +16,7 @@ local function defaults()
     identity = { char = "Thon", realm = "Realm", faction = "Horde", build = "1.60.1.71139" },
     helperVersion = "0.1.0", fnVersion = "0.1.0",
     fnLoadedAtStart = false, -- Forevernomics' slash command already registered when the helper loads
-    stack = "", -- what debugstack returns inside the error handler
+    stack = "fake stack", -- what debugstack returns (error handler and Stack)
   }
 end
 
@@ -76,14 +76,21 @@ function FakeDevAPI.new(state)
   function fake.GetHelperVersion() return s.helperVersion end
   function fake.GetFnVersion() return s.fnVersion end
   function fake.IsFnLoaded() return s.fnLoaded == true end
-  -- Chains like API.lua: onError under pcall, then the previous handler, always.
+  local function safeString(v)
+    local ok, text = pcall(tostring, v)
+    if ok and type(text) == "string" then return text end
+    return "<unprintable>"
+  end
+  -- Chains like API.lua: onError (and its arguments) under pcall, then the previous handler, always.
   function fake.InstallErrorHandler(onError)
     local prev = errorHandler
     errorHandler = function(msg, ...)
-      pcall(onError, tostring(msg), s.stack)
+      pcall(function() onError(safeString(msg), s.stack) end)
       return prev(msg, ...)
     end
   end
+  function fake.Stack() return s.stack end
+  function fake.ReportError(msg) pcall(errorHandler, msg) end
   function fake.RegisterSlash(fn) ctl.slash.FNDEV = { commands = { "/fnd" }, handler = fn } end
   function fake.Print(text) ctl.printed[#ctl.printed + 1] = text end
 

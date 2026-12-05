@@ -42,7 +42,15 @@ function Store.Attach(db)
   if type(db.records) ~= "table" then db.records = {} end
   if type(db.errors) ~= "table" then db.errors = {} end
   Store.db = db
-  session = ns.API.Now()
+  -- Unique within the db, so two loads in one server second never share record ids.
+  session = ns.API.Now() or 0
+  for _, list in ipairs({ db.records, db.errors }) do
+    for _, entry in ipairs(list) do
+      if type(entry) == "table" and type(entry.session) == "number" and entry.session >= session then
+        session = entry.session + 1
+      end
+    end
+  end
   recordSeq, errorSeq = 0, 0
   local queued = pending
   pending = {}
@@ -82,7 +90,7 @@ function Store.AddError(msg, stack)
         return
       end
     end
-    pending[#pending + 1] = e
+    push(pending, e, Store.MAX_ERRORS)
     return
   end
   return storeError(e)

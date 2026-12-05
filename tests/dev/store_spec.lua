@@ -23,6 +23,33 @@ describe("Store", function()
     assert.equals(5000, ns.Store.Session())
   end)
 
+  it("gives two loads in the same second different sessions", function()
+    local ns, fake = dev.boot({ now = 5000, identity = IDENTITY })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    ns.Store.Add("answer", { row = "1" })
+    ns.Store.AddError("boom", "")
+    local db = ns.Store.Attach(ns.Store.db)
+    assert.equals(5001, ns.Store.Session())
+    local r = ns.Store.Add("answer", { row = "2" })
+    assert.equals("5001-1", r.id)
+    assert.equals(3, #db.records + #db.errors)
+  end)
+
+  it("uses session 0 when the server time is unknown", function()
+    local ns, fake = dev.boot({ identity = IDENTITY })
+    fake.Now = function() return nil end
+    ns.Store.Attach(nil)
+    assert.equals(0, ns.Store.Session())
+  end)
+
+  it("caps errors queued before ADDON_LOADED at 200", function()
+    local ns, fake = dev.boot({ now = 5000, identity = IDENTITY })
+    for i = 1, 201 do ns.Store.AddError("early " .. i, "") end
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    assert.equals(200, #ns.Store.db.errors)
+    assert.equals("early 2", ns.Store.db.errors[1].msg)
+  end)
+
   it("caps records at 2000, dropping the oldest", function()
     local ns, fake = dev.boot({ now = 5000, identity = IDENTITY })
     fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")

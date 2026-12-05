@@ -11,9 +11,20 @@ local function dispatch(event, ...)
   if not list then return end
   local snapshot = {}
   for i, fn in ipairs(list) do snapshot[i] = fn end
+  local args, n = { ... }, select("#", ...)
   for _, fn in ipairs(snapshot) do
-    local ok, err = pcall(fn, event, ...)
-    if not ok then pcall(ns.Store.AddError, err, "") end
+    local ok, err = xpcall(function() fn(event, unpack(args, 1, n)) end, function(msg)
+      return { msg = msg, stack = ns.API.Stack(2) }
+    end)
+    if not ok then
+      local msg = type(err) == "table" and err.msg or err
+      local stack = type(err) == "table" and err.stack or nil
+      pcall(ns.Store.AddError, msg, stack or "")
+      -- Shown in game too; Errors.lua skips recording it a second time.
+      ns.forwardingError = true
+      pcall(ns.API.ReportError, msg)
+      ns.forwardingError = false
+    end
   end
 end
 

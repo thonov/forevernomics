@@ -48,15 +48,27 @@ describe("Helper bootstrap", function()
   end)
 
   it("records a handler error instead of breaking dispatch", function()
+    local ns, fake = dev.boot({ now = 5000, stack = "handler stack" })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    local got
+    ns.Init.On("TEST_EVENT", function() error("handler broke", 0) end)
+    ns.Init.On("TEST_EVENT", function(_, a, b, c) got = { a, b, c } end)
+    fake.ctl.fire("TEST_EVENT", 1, nil, 3)
+    assert.same({ 1, nil, 3 }, got)
+    local errors = ns.Store.db.errors
+    assert.equals(1, #errors)
+    assert.equals("handler broke", errors[1].msg)
+    assert.equals("handler stack", errors[1].stack)
+    assert.equals(1, errors[1].count)
+  end)
+
+  it("forwards a handler error to the game's error handler", function()
     local ns, fake = dev.boot({ now = 5000 })
     fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
-    local ran = false
     ns.Init.On("TEST_EVENT", function() error("handler broke", 0) end)
-    ns.Init.On("TEST_EVENT", function() ran = true end)
     fake.ctl.fire("TEST_EVENT")
-    assert.is_true(ran)
-    assert.equals("handler broke", ns.Store.db.errors[1].msg)
-    assert.same({}, fake.ctl.prevErrors)
+    assert.same({ "handler broke" }, fake.ctl.prevErrors)
+    assert.is_false(ns.forwardingError)
   end)
 
   it("loads a checklist file in place of Checklist.lua", function()

@@ -18,7 +18,9 @@ end
 local function safeString(v)
   local secret = safe(function() return issecretvalue ~= nil and issecretvalue(v) end)
   if secret then return "<secret>" end
-  return tostring(v)
+  local ok, text = pcall(tostring, v)
+  if ok and type(text) == "string" then return text end
+  return "<unprintable>"
 end
 
 local frame, eventHandler
@@ -56,7 +58,7 @@ function API.LoadDB()
 end
 
 function API.StoreDB(db)
-  ForevernomicsDevDB = db
+  safe(function() ForevernomicsDevDB = db end)
 end
 
 -- Identity and versions -----------------------------------------------------------------------------------
@@ -88,23 +90,37 @@ end
 
 -- Errors ------------------------------------------------------------------------------------------------
 
--- Chains onto the current error handler: onError(msg, stack) runs under pcall, then the previous handler
--- always gets the original arguments.
+-- Chains onto the current error handler: onError(msg, stack) runs under pcall (its arguments too), then
+-- the previous handler always gets the original arguments.
 function API.InstallErrorHandler(onError)
   safe(function()
     local prev = geterrorhandler()
     seterrorhandler(function(msg, ...)
-      pcall(onError, safeString(msg), safeString(debugstack(2)))
+      pcall(function() onError(safeString(msg), safeString(debugstack(2))) end)
       return prev(msg, ...)
     end)
   end)
 end
 
+-- The current call stack as text, or nil. level counts as for debugstack from API.Stack's caller; the
+-- pcall frame may add a line at the top (best effort, the stack is for people).
+function API.Stack(level)
+  local ok, text = pcall(debugstack, (level or 1) + 1)
+  if ok then return safeString(text) end
+end
+
+-- Hands an error to the game's current error handler, so it shows in game.
+function API.ReportError(msg)
+  safe(function() geterrorhandler()(msg) end)
+end
+
 -- Slash command and chat ----------------------------------------------------------------------------------
 
 function API.RegisterSlash(fn)
-  SLASH_FNDEV1 = "/fnd"
-  SlashCmdList.FNDEV = fn
+  safe(function()
+    SLASH_FNDEV1 = "/fnd"
+    SlashCmdList.FNDEV = fn
+  end)
 end
 
 function API.Print(text)

@@ -35,6 +35,11 @@ def str_keys(v: Any) -> Any:
     return v
 
 
+def record_order(r: dict) -> tuple:
+    """None-safe record ordering: by (t, key), records without t last."""
+    return (r["t"] is None, r["t"] or 0, r["key"])
+
+
 def _load(path: Path, var: str) -> dict:
     try:
         text = read_text(path)
@@ -147,7 +152,7 @@ class Archive:
 
     @property
     def records(self) -> list[dict]:
-        ordered = sorted(self._by_key.values(), key=lambda r: (r["t"] is None, r["t"] or 0, r["key"]))
+        ordered = sorted(self._by_key.values(), key=record_order)
         return [json.loads(json.dumps(r)) for r in ordered]
 
     def save(self) -> None:

@@ -8,14 +8,10 @@ from typing import Any
 
 from gendata.adapters.hand import confidence_for
 from gendata.luaread import read_data_file
+from gendata.ingest.evidence import record_order
 from gendata.model import GenError
 from gendata.overrides import Override, parse_overrides
 from gendata.sources import read_text
-
-
-def _order(r: dict) -> tuple:
-    # Task 2's None-safe ordering; (t, key) wherever t is set
-    return (r["t"] is None, r["t"] or 0, r["key"])
 
 
 @dataclass
@@ -40,29 +36,33 @@ class Context:
             hand = json.loads(Path(hand_file).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             raise GenError(f"{Path(hand_file).name}: cannot read: {e}") from e
+        conf = hand.get("confidence") if isinstance(hand, dict) else None
+        if not isinstance(conf, dict) or not isinstance(conf.get("data"), dict):
+            raise GenError(f"{hand_file}: missing confidence.data")
         meta = tables.get("Meta")
         if not isinstance(meta, dict) or "clientBuild" not in meta:
             raise GenError("Data/Meta.lua: missing clientBuild")
-        return cls(sorted(records, key=_order), tables, overrides, hand, meta["clientBuild"])
+        return cls(sorted(records, key=record_order), tables, overrides, hand, meta["clientBuild"])
 
     def all(self, *kinds: str) -> list[dict]:
         return [r for r in self.records if r["kind"] in kinds]
 
     def of(self, *kinds: str) -> list[dict]:
-        return [r for r in self.all(*kinds) if r["build"] is None or r["build"] == self.build]
+        """Records of this data build only; build-less records never drive edits and are not foreign."""
+        return [r for r in self.all(*kinds) if r["build"] == self.build]
 
     def foreign(self) -> list[dict]:
         return [r for r in self.records if r["build"] is not None and r["build"] != self.build]
 
     def char(self) -> dict | None:
-        sessions = [r for r in self.records if r["kind"] == "session" and r.get("faction")]
-        pool = sessions or [r for r in self.records if r.get("faction")]
-        if not pool:
-            return None
-        r = max(pool, key=_order)
-        return {"char": r["char"], "realm": r["realm"], "faction": r["faction"]}
+        def latest(pool: list[dict]) -> dict | None:
+            timed = [r for r in pool if r["t"] is not None] or pool
+            return max(timed, key=record_order) if timed else None
 
+        r = latest([r for r in self.records if r["kind"] == "session" and r.get("faction")]) \
+            or latest([r for r in self.records if r.get("faction")])
+        return {"char": r["char"], "realm": r["realm"], "faction": r["faction"]} if r else None
     def label(self, path: str) -> str:
         if path in self.overrides:
             return self.overrides[path].confidence
-        return confidence_for(path, self.hand.get("confidence", {}).get("data", {}))
+        return confidence_for(path, self.hand["confidence"]["data"])

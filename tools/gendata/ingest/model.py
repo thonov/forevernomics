@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from gendata.model import GenError
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal
 
 if TYPE_CHECKING:
     from .context import Context
 
 Status = Literal["pass", "differs", "open", "unattributed", "needs you"]
-STATUSES: tuple[str, ...] = ("pass", "differs", "open", "unattributed", "needs you")
+STATUSES: tuple[Status, ...] = ("pass", "differs", "open", "unattributed", "needs you")
 
 # strongest first
 _PRECEDENCE = ("needs you", "differs", "pass", "unattributed", "open")
@@ -52,12 +53,15 @@ class Row:
     text: str
     section: str
     action: Action
-    judge: Callable[["Context"], Verdict]
+    judge: Callable[[Context], Verdict]
 
 
 def combine(statuses: Iterable[Status]) -> Status:
     """Merge sub-results: needs you > differs > pass > unattributed > open."""
     seen = set(statuses)
+    unknown = seen - set(STATUSES)
+    if unknown:
+        raise GenError(f"unknown status {sorted(unknown)[0]!r}")
     for s in _PRECEDENCE:
         if s in seen:
             return s  # type: ignore[return-value]
@@ -65,11 +69,16 @@ def combine(statuses: Iterable[Status]) -> Status:
 
 
 def as_list(v: Any) -> list:
-    """A Lua list as saved by the game: [] for nil/{}, a list as is, a "1".."n" dict as its values."""
+    """A Lua list as saved by the game: [] for nil/{}, a list as is, a dict keyed 1..n as its values."""
     if v is None or v == {}:
         return []
     if isinstance(v, list):
         return v
     if isinstance(v, dict):
-        return [val for _, val in sorted(v.items(), key=lambda kv: int(kv[0]))]
-    return [v]
+        try:
+            keys = {int(k): k for k in v}
+        except (TypeError, ValueError):
+            keys = {}
+        if len(keys) == len(v) and set(keys) == set(range(1, len(v) + 1)):
+            return [v[keys[i]] for i in range(1, len(v) + 1)]
+    raise GenError(f"as_list: not a list: {repr(v)[:60]}")

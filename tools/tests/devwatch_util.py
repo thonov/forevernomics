@@ -5,10 +5,18 @@ from gendata.ingest.evidence import str_keys
 from gendata.luaemit import lua_inline
 
 
+def _drop_none(v):
+    if isinstance(v, dict):
+        return {k: _drop_none(x) for k, x in v.items() if x is not None}
+    if isinstance(v, list):
+        return [_drop_none(x) for x in v]
+    return v
+
+
 def record(kind, data, *, t=1000, n=1, session=None, build="1.60.1.fixture", faction="Horde"):
     s = t if session is None else session
     return {"id": f"{s}-{n}", "session": s, "kind": kind, "t": t, "char": "Thon", "realm": "Realm",
-            "faction": faction, "build": build, "data": str_keys(data)}
+            "faction": faction, "build": build, "data": _drop_none(str_keys(data))}
 
 
 def error(msg, stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture"):

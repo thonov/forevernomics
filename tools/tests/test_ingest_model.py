@@ -34,7 +34,7 @@ def test_context_splits_builds(ingest_env):
     for r in recs: r["key"] = r["id"]
     ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
     assert ctx.build == "1.60.1.fixture"
-    assert [r["id"] for r in ctx.of("answer", "probe")] == [recs[0]["id"], recs[2]["id"]]
+    assert [r["id"] for r in ctx.of("answer", "probe")] == [recs[0]["id"]]
     assert [r["id"] for r in ctx.foreign()] == [recs[1]["id"]]
     assert len(ctx.all("answer")) == 2
     assert ctx.char() == {"char": "Thon", "realm": "Realm", "faction": "Horde"}
@@ -56,8 +56,47 @@ def test_unknown_milestone():
 def test_make_wtf_round_trips_through_collect(tmp_path):
     from devwatch_util import make_wtf
     from gendata.ingest.evidence import collect
-    recs = [record("answer", {"row": "1"}, n=1), record("session", {}, n=2)]
-    wtf = make_wtf(tmp_path, recs, errors=[{"id": "1-e1", "session": 1, "t": 1, "build": "b", "msg": "m", "stack": "s"}])
-    got = collect(wtf)
-    assert sorted(r["kind"] for r in got) == ["answer", "error", "session"]
-    assert {r["id"] for r in got if r["kind"] != "error"} == {"1000-1", "1000-2"}
+    recs = [record("answer", {"row": "1", "x": None}, n=1), record("session", {}, n=2)]
+    errs = [{"id": "1-e1", "session": 1, "t": 1, "build": "b", "msg": "m", "stack": "s"}]
+    got = collect(make_wtf(tmp_path, recs, errs))
+    helper = [{k: v for k, v in r.items() if k != "key"} for r in got if r["kind"] != "error"]
+    assert sorted(helper, key=lambda r: r["id"]) == recs
+    (e,) = [r for r in got if r["kind"] == "error"]
+    assert e["data"] == {"msg": "m", "stack": "s", "count": 1}
+
+
+def test_char_prefers_timed_session(ingest_env):
+    s = record("session", {}, t=5)
+    a = dict(record("answer", {}, t=9, n=2), char="Other", faction="Alliance")
+    undated = dict(record("session", {}, t=1, n=3), t=None, char="Nil", faction="Alliance")
+    recs = [s, a, undated]
+    for r in recs: r["key"] = r["id"]
+    ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
+    assert ctx.char() == {"char": "Thon", "realm": "Realm", "faction": "Horde"}
+    s2 = dict(record("session", {}, t=7, n=4), char="Late")
+    s2["key"] = s2["id"]
+    ctx = Context.load(recs + [s2], ingest_env.data, ingest_env.hand)
+    assert ctx.char()["char"] == "Late"
+
+
+def test_hand_doc_must_have_confidence(ingest_env):
+    ingest_env.hand.write_text('{"fees": {}}', encoding="utf-8")
+    with pytest.raises(GenError, match="missing confidence.data"):
+        Context.load([], ingest_env.data, ingest_env.hand)
+
+
+def test_as_list_rejects_non_lists():
+    for bad in ({"1": "a", "3": "c"}, {"a": 1}, 5, "x"):
+        with pytest.raises(GenError, match="as_list: not a list"):
+            as_list(bad)
+
+
+def test_combine_rejects_unknown_status():
+    with pytest.raises(GenError):
+        combine(["pass", "bogus"])
+
+
+@pytest.mark.parametrize("name", ["__init__", "M1", "m1.x", "", "../m1"])
+def test_bad_milestone_names(name):
+    with pytest.raises(GenError, match="no checks for milestone"):
+        checks.load(name)

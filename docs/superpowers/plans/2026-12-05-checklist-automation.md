@@ -350,7 +350,7 @@ git commit -m "feat(tools): collect helper and probe records into an evidence ar
 - Produces, in `gendata.ingest.context`: `@dataclass class Context` with `records: list[dict]`, `tables: dict[str, Any]` (every generated `Data/<Name>.lua` read with `read_data_file`; integer keys stay `int`), `overrides: dict[str, Override]`, `hand: dict` (plain `json.loads` of `hand_data.json`; keys are `str`), `build: str` (`tables["Meta"]["clientBuild"]`), and:
   - `Context.load(records: list[dict], data_dir: Path, hand_file: Path) -> Context` (each record needs a `key`)
   - `all(*kinds: str) -> list[dict]`: records of those kinds, any build, sorted by `(t, key)`
-  - `of(*kinds: str) -> list[dict]`: the same, limited to `build == self.build` or `build is None` (only these may lead to edits)
+  - `of(*kinds: str) -> list[dict]`: the same, limited to `build == self.build` (only these may lead to edits; a record with `build is None`, such as a `/fn probe ah|item|quest` run that has no P00 line, never drives an edit and is in neither `of()` nor `foreign()`)
   - `foreign() -> list[dict]`: records whose build is set and differs from `self.build`
   - `char() -> dict | None`: `{"char", "realm", "faction"}` of the latest `session` record by `(t, key)`, else of the latest record that has a `faction`; None when no record has one. Used only for the m1.md header (Task 8 step 5: the `Character(s) used` line when there is no session record); no judge calls it, and every faction-dependent judgement uses the record's own `faction`.
   - `label(path: str) -> str`: the effective confidence of a data path: the override's confidence when an override exists, else `hand.confidence_for(path, <hand confidence data>)`
@@ -387,7 +387,7 @@ def test_context_splits_builds(ingest_env):
     for r in recs: r["key"] = r["id"]
     ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
     assert ctx.build == "1.60.1.fixture"
-    assert [r["id"] for r in ctx.of("answer", "probe")] == [recs[0]["id"], recs[2]["id"]]
+    assert [r["id"] for r in ctx.of("answer", "probe")] == [recs[0]["id"]]
     assert [r["id"] for r in ctx.foreign()] == [recs[1]["id"]]
     assert len(ctx.all("answer")) == 2
     assert ctx.char() == {"char": "Thon", "realm": "Realm", "faction": "Horde"}

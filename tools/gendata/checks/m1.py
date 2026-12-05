@@ -14,6 +14,7 @@ from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
 from gendata.ingest.model import Action, Choice, Question, Row, Verdict, as_list
+from gendata.model import GenError
 
 ORE_CRATE = 248697
 M0_P09 = {"11370": "Dark Iron Ore", "11099": "Dark Iron Ore",
@@ -41,6 +42,8 @@ def _latest(recs: list[dict]) -> dict | None:
 
 
 def _with_note(v: Verdict, text: str) -> None:
+    if text in v.note:
+        return
     v.note = f"{v.note}; {text}" if v.note else text
 
 
@@ -50,19 +53,43 @@ def _int(v: Any) -> bool:
 
 # -- shared AH helpers ---------------------------------------------------------------------------------------
 
+def _complete(d: dict) -> bool:
+    return (_int(d.get("map")) and isinstance(d.get("realZone"), str) and d["realZone"] != ""
+            and isinstance(d.get("subZone"), str) and d["subZone"] != "")
+
+
+def _incomplete_line(r: dict) -> str:
+    d = r["data"]
+    return f"AH record incomplete (t={r['t']}): map {d.get('map')}, {d.get('realZone')}/{d.get('subZone')}"
+
+
 def ah_groups(ctx: Context, row_map: int, row_subzone: str) -> dict[tuple[int, str, str], int]:
-    """The `ah` records at a row's map or subzone, counted by (map, realZone, subZone)."""
+    """The complete `ah` records at a row's map or subzone, counted by (map, realZone, subZone)."""
     out: Counter = Counter()
     for r in ctx.of("ah"):
         d = r["data"]
-        if d.get("map") == row_map or d.get("subZone") == row_subzone:
-            out[(d.get("map"), d.get("realZone"), d.get("subZone"))] += 1
+        if _complete(d) and (d["map"] == row_map or d["subZone"] == row_subzone):
+            out[(d["map"], d["realZone"], d["subZone"])] += 1
     return dict(out)
 
 
 def _single(ctx: Context, row_map: int, row_subzone: str) -> tuple | None:
     groups = ah_groups(ctx, row_map, row_subzone)
     return next(iter(groups)) if len(groups) == 1 else None
+
+
+def _guarded(row_id: str, t: tuple) -> bool:
+    """The tuple names another neutral row's map or subzone: it cannot settle this row."""
+    return any(rid != row_id and (t[0] == m or t[2] == s) for rid, m, s in NEUTRAL_AH)
+
+
+def final_key(ctx: Context, row_id: str) -> int | None:
+    """The AH map a 5a-5c row settles on: None when it has no tuple, two or more, or a guarded one."""
+    _, row_map, row_subzone = next(x for x in NEUTRAL_AH if x[0] == row_id)
+    t = _single(ctx, row_map, row_subzone)
+    if t is None or _guarded(row_id, t):
+        return None
+    return t[0]
 
 
 def is_neutral(ctx: Context, map: int | None, subzone: str | None) -> bool:
@@ -194,12 +221,17 @@ def _ore_fill(ctx: Context) -> Verdict:
 def _ah_judge(row_id: str, row_map: int, row_subzone: str):
     def judge(ctx: Context) -> Verdict:
         evidence = []
-        if row_id == NEUTRAL_AH[0][0]:
-            for r in ctx.of("ah"):
-                d = r["data"]
-                if not is_neutral(ctx, d.get("map"), d.get("subZone")):
-                    evidence.append(f"AH at {d.get('realZone')} / {d.get('subZone')} (map {d.get('map')}): "
-                                    "not a known neutral house")
+        first = row_id == NEUTRAL_AH[0][0]
+        for r in ctx.of("ah"):
+            d = r["data"]
+            if not _complete(d):
+                mine = d.get("map") == row_map or d.get("subZone") == row_subzone
+                nobody = not any(d.get("map") == m or d.get("subZone") == s for _, m, s in NEUTRAL_AH)
+                if mine or (first and nobody):
+                    evidence.append(_incomplete_line(r))
+            elif first and not is_neutral(ctx, d["map"], d["subZone"]):
+                evidence.append(f"AH at {d['realZone']} / {d['subZone']} (map {d['map']}): "
+                                "not a known neutral house")
         groups = ah_groups(ctx, row_map, row_subzone)
         if not groups:
             return Verdict("open", "AH not opened here yet", evidence=evidence)
@@ -209,9 +241,10 @@ def _ah_judge(row_id: str, row_map: int, row_subzone: str):
             return Verdict("needs you", f"AH records disagree: {listed}; check in game, then edit "
                                         "tools/hand_data.json ahZones", evidence=evidence)
         (map_, zone, sub), = groups
-        if not (_int(map_) and isinstance(zone, str) and zone and isinstance(sub, str) and sub):
-            return Verdict("needs you", f"AH record incomplete: {map_}/{zone}/{sub}; check in game, then edit "
-                                        "tools/hand_data.json ahZones", evidence=evidence)
+        if _guarded(row_id, (map_, zone, sub)):
+            return Verdict("needs you", f"AH record {map_}/{zone}/{sub} names another neutral house's map or "
+                                        "subzone; check in game, then edit tools/hand_data.json ahZones",
+                           evidence=evidence)
         b = ctx.build
         if map_ == row_map:
             if str(row_map) not in ctx.hand["ahZones"]["data"]:
@@ -221,9 +254,6 @@ def _ah_judge(row_id: str, row_map: int, row_subzone: str):
             return Verdict("pass", f"map {map_}: {zone} / {sub}", evidence=evidence,
                            edits=[Measured(f"AHZones.{map_}.zone", zone, reason),
                                   Measured(f"AHZones.{map_}.subzone", sub, reason)])
-        if any(map_ == m for _, m, _ in NEUTRAL_AH):
-            return Verdict("needs you", f"{row_subzone} AH recorded on map {map_}, another neutral house's map; "
-                                        "check in game, then edit tools/hand_data.json ahZones", evidence=evidence)
         return Verdict("pass", f"map {map_} (data had {row_map}): {zone} / {sub}", evidence=evidence,
                        edits=[HandValue("ahZones", (str(row_map),), DELETE),
                               HandValue("ahZones", (str(map_),), {"house": "Neutral", "zone": zone, "subzone": sub})])
@@ -300,28 +330,40 @@ def _variants(ctx: Context) -> dict[int, dict]:
     return out
 
 
+def _complete_recipe(rec: dict) -> bool:
+    try:
+        reagents = as_list(rec.get("reagents"))
+    except GenError:
+        return False
+    return bool(_int(rec.get("yieldMin")) and _int(rec.get("yieldMax")) and reagents
+                and all(isinstance(x, dict) and _int(x.get("item")) and _int(x.get("qty")) for x in reagents))
+
+
 def _recipes(ctx: Context) -> Verdict:
-    latest: dict[Any, dict] = {}
+    latest: dict[Any, dict] = {}     # the latest entry per spell
+    complete: dict[Any, dict] = {}   # the latest complete entry per spell
     for r in ctx.of("recipes"):
         for rec in as_list(r["data"].get("recipes")):
             if isinstance(rec, dict):
                 latest[rec.get("spell")] = rec
+                if _complete_recipe(rec):
+                    complete[rec.get("spell")] = rec
     if not latest:
         return Verdict("open", "no profession window opened yet")
     variants = _variants(ctx)
     tracked = ctx.tables.get("Tracked", {})
     edits, evidence, carried = [], [], []
-    compared = others = 0
+    compared = others = incomplete = 0
     reason = f"in game {ctx.build}: profession window"
     for spell in sorted(latest, key=lambda s: (not _int(s), s if _int(s) else 0, str(s))):
         rec = latest[spell]
         if spell in variants and _int(spell):
-            reagents = as_list(rec.get("reagents"))
-            ok = (_int(rec.get("yieldMin")) and _int(rec.get("yieldMax")) and reagents
-                  and all(isinstance(x, dict) and _int(x.get("item")) and _int(x.get("qty")) for x in reagents))
-            if not ok:
+            if spell not in complete:
+                incomplete += 1
                 evidence.append(f"recipe {spell}: incomplete record, not compared")
                 continue
+            rec = complete[spell]
+            reagents = as_list(rec.get("reagents"))
             compared += 1
             edits += [Measured(f"Recipes.{spell}.yieldMin", rec["yieldMin"], reason),
                       Measured(f"Recipes.{spell}.yieldMax", rec["yieldMax"], reason),
@@ -332,8 +374,8 @@ def _recipes(ctx: Context) -> Verdict:
             carried.append(f"Discovery: recipe {spell} (item {rec.get('item')}) is not in Data/Recipes.lua")
         else:
             others += 1
-    return Verdict("pass" if compared else "open", f"compared {compared}, other recipes {others}",
-                   edits=edits, evidence=evidence, carried=carried)
+    note = f"compared {compared}, other recipes {others}" + (f", incomplete {incomplete}" if incomplete else "")
+    return Verdict("pass" if compared else "open", note, edits=edits, evidence=evidence, carried=carried)
 
 
 def _vial(ctx: Context) -> Verdict:
@@ -479,24 +521,23 @@ def finish(ctx: Context, verdicts: dict[str, Verdict]) -> None:
     """After every edit is applied: the 5a-5c house notes and the row 10 sign-off."""
     house_edits = {e.path for e in (verdicts["9.3"].edits if "9.3" in verdicts else ())
                    if isinstance(e, Measured)}
-    for row_id, row_map, row_subzone in NEUTRAL_AH:
+    for row_id, _, _ in NEUTRAL_AH:
         v = verdicts.get(row_id)
         if v is None or v.status not in ("pass", "differs"):
             continue
-        groups = ah_groups(ctx, row_map, row_subzone)
-        if len(groups) != 1:
+        map_ = final_key(ctx, row_id)
+        if map_ is None:
             continue
-        (map_, _, _), = groups
         key = str(map_)
         if ctx.label(f"AHZones.{key}.house") == "C" or f"AHZones.{key}.house" in house_edits:
             continue
         _with_note(v, _HOUSE_NOTE)
     excluded = ("6", "9a-c", "10")
-    others = {k: v for k, v in verdicts.items() if k != "10"}
-    k = sum(1 for i, v in others.items() if i not in excluded and v.status == "needs you")
-    n = sum(1 for i, v in others.items() if i not in excluded and v.status not in ("pass", "differs", "needs you"))
-    if all(v.status != "needs you" for v in others.values()) and \
-            all(v.status in ("pass", "differs") for i, v in others.items() if i not in excluded):
+    status = {r.id: (verdicts[r.id].status if r.id in verdicts else "open") for r in ROWS if r.id != "10"}
+    k = sum(1 for i, s in status.items() if i not in excluded and s == "needs you")
+    n = sum(1 for i, s in status.items() if i not in excluded and s not in ("pass", "differs", "needs you"))
+    if all(s != "needs you" for s in status.values()) and \
+            all(s in ("pass", "differs") for i, s in status.items() if i not in excluded):
         verdicts["10"] = Verdict("pass", "review git diff, then commit")
     else:
         verdicts["10"] = Verdict("open", f"{n} open, {k} need you; review git diff, then commit")

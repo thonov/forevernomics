@@ -84,7 +84,7 @@ def test_load_counts_forevernomics_errors(ingest_env):
     stack = "Interface\\AddOns\\Forevernomics\\Core\\Probe.lua:3: in function"
     sess = record("session", {"fnLoaded": True, "firstLoaded": True})
     v = judge("1", [sess, error("boom", stack=stack, session=1000)], ingest_env)
-    assert v.status == "needs you" and "1" in v.note and "boom" in v.note
+    assert v.status == "needs you" and v.note == "1 Forevernomics error(s) since load: boom"
     assert "helper loaded first: yes" in v.evidence
     v = judge("1", [record("session", {"fnLoaded": True, "firstLoaded": True}),
                     error("boom", stack=stack, session=999)], ingest_env)
@@ -181,6 +181,8 @@ def test_ah_location_pass_keeps_house_unconfirmed(ingest_env):
     m1.finish(ctx, verdicts)
     assert "house unconfirmed" in verdicts["5a"].note
     assert "house unconfirmed" not in verdicts["5b"].note   # no AH record there
+    m1.finish(ctx, verdicts)
+    assert verdicts["5a"].note.count("house unconfirmed") == 1
 
 
 def test_ah_house_note_dropped_when_9_3_measures_the_house(ingest_env):
@@ -206,6 +208,36 @@ def test_ah_rekey_onto_another_neutral_map_needs_you(ingest_env):
     # map 1446 is Gadgetzan's key: rekeying Booty Bay onto it would overwrite row 5b's entry
     v = judge("5a", [record("ah", {"map": 1446, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
     assert v.status == "needs you" and v.edits == []
+
+
+def test_ah_record_on_another_neutral_map_guards_both_rows(ingest_env):
+    recs = [record("ah", {"map": 1446, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})]
+    ctx = context(recs, ingest_env)
+    rows = {r.id: r for r in m1.ROWS}
+    for rid in ("5a", "5b"):
+        v = rows[rid].judge(ctx)
+        assert v.status == "needs you" and v.edits == [], rid
+        assert m1.final_key(ctx, rid) is None
+    assert rows["5c"].judge(ctx).status == "open" and m1.final_key(ctx, "5c") is None
+
+
+def test_final_key(ingest_env):
+    ctx = context([record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"}),
+                   record("ah", {"map": 1446, "realZone": "Tanaris", "subZone": "Gadgetzan"}, n=2),
+                   record("ah", {"map": 1452, "realZone": "Winterspring", "subZone": "Everlook"}, n=3),
+                   record("ah", {"map": 1452, "realZone": "Winterspring", "subZone": "Everlook Inn"}, n=4)],
+                  ingest_env)
+    assert [m1.final_key(ctx, r) for r in ("5a", "5b", "5c")] == [1435, 1446, None]
+
+
+def test_ah_incomplete_record_left_out(ingest_env):
+    recs = [record("ah", {"map": 1434, "realZone": "", "subZone": "Booty Bay"}, t=900),
+            record("ah", {"map": 1434, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"}, n=2)]
+    v = judge("5a", recs, ingest_env)
+    assert v.status == "pass" and len(v.edits) == 2
+    assert v.evidence == ["AH record incomplete (t=900): map 1434, /Booty Bay"]
+    v = judge("5a", [record("ah", {"realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
+    assert v.status == "open" and v.evidence == ["AH record incomplete (t=1000): map None, Stranglethorn Vale/Booty Bay"]
 
 
 def test_ah_disagreeing_records_need_you(ingest_env):
@@ -284,6 +316,19 @@ def test_unlisted_writ_cannot_needs_you(ingest_env):
     assert v.status == "needs you" and v.edits == [] and "may be Alliance-only" in v.findings[0]
 
 
+def test_writ_unknown_choice_needs_you(ingest_env):
+    v = judge("6", [answer("6", "264136", "maybe")], ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert v.findings == ["Writ 264136: answer maybe on faction Horde is not understood; answer again"]
+
+
+def test_writ_listing_from_writs_table_before_hand(ingest_env):
+    rewrite_hand(ingest_env, lambda doc: doc["factionWrits"]["data"].__setitem__("264089", "Horde"))
+    v = judge("6", [answer("6", "264089", "can")], ingest_env)
+    assert "264089 (listed Alliance): can accept on Horde" in v.evidence
+    assert v.status == "needs you" and "is listed Alliance" in v.findings[0]
+
+
 def test_writs_all_answered_consistently_pass(ingest_env):
     recs = [answer("6", str(w), "can", n=i) for i, w in enumerate((264136, 264139, 264156, 264159))]
     recs.append(record("quest", {"accepted": 94289}, t=1500))
@@ -334,6 +379,25 @@ def test_recipe_discovery_and_others(ingest_env):
     assert judge("7", [], ingest_env).status == "open"
 
 
+def test_recipe_incomplete_record(ingest_env):
+    bad = {"spell": 2659, "item": 2841, "yieldMin": 2, "yieldMax": 2, "reagents": {}}
+    v = judge("7", [record("recipes", {"profession": "Mining", "recipes": [bad]})], ingest_env)
+    assert v.status == "open" and v.edits == []
+    assert v.evidence == ["recipe 2659: incomplete record, not compared"]
+    assert v.note == "compared 0, other recipes 0, incomplete 1"
+
+
+def test_recipe_uses_latest_complete_entry(ingest_env):
+    good = {"spell": 2659, "item": 2841, "yieldMin": 2, "yieldMax": 2,
+            "reagents": [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}]}
+    bad = {**good, "reagents": {}}
+    recs = [record("recipes", {"profession": "Mining", "recipes": [good]}),
+            record("recipes", {"profession": "Mining", "recipes": [bad]}, t=2000)]
+    v = judge("7", recs, ingest_env)
+    assert v.status == "pass" and v.evidence == [] and v.note == "compared 1, other recipes 0"
+    assert {e.path: e.value for e in v.edits}["Recipes.2659.yieldMin"] == 2
+
+
 # -- row 8 ---------------------------------------------------------------------------------------------------
 
 def test_vial_price_matches(ingest_env):
@@ -363,6 +427,14 @@ def test_vial_malformed_is_unattributed(ingest_env):
     v = judge("8", [record("merchant", {"items": [{"item": 3372, "price": 201, "stack": 5}]})], ingest_env)
     assert v.status == "unattributed" and v.edits == []
     assert v.evidence == ["3372: 201 per 5 not a whole unit price"]
+
+
+def test_vial_no_price_in_data_needs_you(ingest_env):
+    p = ingest_env.data / "Vendor.lua"
+    p.write_text(p.read_text(encoding="utf-8").replace("[3372] = { price = 40 }", "[3372] = { }"),
+                 encoding="utf-8", newline="\n")
+    v = judge("8", [record("merchant", {"items": [{"item": 3372, "price": 200, "stack": 5}]})], ingest_env)
+    assert v.status == "needs you" and v.edits == [] and "no price in data" in v.note
 
 
 # -- 9a-c, 9a-d, sign-off ------------------------------------------------------------------------------------
@@ -397,3 +469,10 @@ def test_signoff_open_until_rows_done(ingest_env):
     verdicts["4"] = Verdict("needs you", "")
     m1.finish(ctx, verdicts)
     assert verdicts["10"].status == "open" and verdicts["10"].note.startswith("0 open, 1 need you")
+
+
+def test_signoff_missing_verdict_counts_as_open(ingest_env):
+    ctx = context([], ingest_env)
+    verdicts = {r.id: Verdict("pass", "") for r in m1.ROWS if r.id not in ("7", "10")}
+    m1.finish(ctx, verdicts)
+    assert verdicts["10"].status == "open" and verdicts["10"].note.startswith("1 open, 0 need you")

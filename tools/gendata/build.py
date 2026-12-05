@@ -134,7 +134,10 @@ def _only(src: SourceData, table: str, items: set[int]) -> SourceData:
 
 
 def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
-          recipe_source: str | None = None, verify_hashes: bool = True) -> BuildResult:
+          recipe_source: str | None = None, verify_hashes: bool = True,
+          overrides_text: str | None = None) -> BuildResult:
+    """Run the build. `overrides_text`, when given, is used instead of reading `Data/Overrides.lua`
+    (ingest's candidate builds); the stamp is computed from it."""
     doc, pins = sources.load_pins(sources_file)
     mode = recipe_source if recipe_source is not None else doc.get("recipeSource", "none")
     if mode not in ("none", "wago"):
@@ -156,11 +159,14 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     wy = waylay.load(root("waylay"))
     hd = hand.load(hand_file)
 
-    ov_path = Path(data_dir) / "Overrides.lua"
-    if not ov_path.is_file():
-        raise GenError("Data/Overrides.lua not found; create it with the template in "
-                       "tools/gendata/overrides.py")
-    ov_text = read_text(ov_path)
+    if overrides_text is not None:
+        ov_text = overrides_text
+    else:
+        ov_path = Path(data_dir) / "Overrides.lua"
+        if not ov_path.is_file():
+            raise GenError("Data/Overrides.lua not found; create it with the template in "
+                           "tools/gendata/overrides.py")
+        ov_text = read_text(ov_path)
     overrides = parse_overrides(ov_text)
 
     def conf_for(p: str) -> str:

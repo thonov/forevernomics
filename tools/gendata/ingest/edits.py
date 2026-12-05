@@ -1,0 +1,398 @@
+"""Surgical, ledgered data edits for ingest.
+
+Judges report measurements (`Measured`: "the game shows `value` at data path `path`") and the row 5 rekey
+(`HandValue`). The `Editor` compares them with the current data and its ledger, decides what to write,
+writes `tools/hand_data.json` and `Data/Overrides.lua` surgically, and keeps one ledger entry per data path so a
+second run over the same evidence changes nothing and never revises an edit it made.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from gendata import build as build_mod
+from gendata.luaemit import lua_inline
+from gendata.model import GenError
+from gendata.sources import read_text
+
+from .context import Context
+
+HAND_LABEL = "tools/hand_data.json"
+OVERRIDES_LABEL = "Data/Overrides.lua"
+DELETE_TEXT = '{"$delete": true}'
+MAX_PASSES = 3
+
+_TIERS = ("Journeyman", "Expert", "Artisan")
+_HOUSES = ("Alliance", "Horde", "Neutral")
+
+
+class _Delete:
+    def __repr__(self) -> str:
+        return "DELETE"
+
+
+DELETE = _Delete()
+
+
+@dataclass(frozen=True)
+class Measured:
+    path: str
+    value: Any
+    reason: str
+    confidence: str = "C"
+
+
+@dataclass(frozen=True)
+class HandValue:
+    section: str
+    keys: tuple[str, ...]
+    value: Any
+
+
+@dataclass(frozen=True)
+class SourceNote:
+    section: str
+    text: str
+
+
+def hand_target(path: str) -> tuple[str, tuple[str, ...]] | None:
+    """The `tools/hand_data.json` section and keys of a data path, or None when hand data does not hold it."""
+    parts = path.split(".")
+    if len(parts) != 3:
+        return None
+    table, key, f = parts
+    if table == "Fees" and key in _HOUSES and f == "cut":
+        return ("fees", (key, "cut"))
+    if table == "AHZones" and key.isascii() and key.isdigit() and f in ("house", "zone", "subzone"):
+        return ("ahZones", (key, f))
+    if table == "Rewards":
+        if (key in _TIERS and f in ("pouchItem", "sealedWrit")) or (key, f) in (
+                ("currency", "favorCurrency"), ("silver", "perFavor")):
+            return ("rewards", (key, f))
+        return None
+    if table == "Writs" and key.isascii() and key.isdigit() and f == "faction":
+        return ("factionWrits", (key,))
+    return None
+
+
+def _hand_get(doc: dict, section: str, keys: tuple[str, ...]) -> Any:
+    sec = doc.get(section)
+    node = sec.get("data") if isinstance(sec, dict) else None
+    for k in keys:
+        if not isinstance(node, dict) or k not in node:
+            return None
+        node = node[k]
+    return node
+
+
+def _hand_set(doc: dict, section: str, keys: tuple[str, ...], value: Any) -> None:
+    node = doc[section]["data"]
+    for k in keys[:-1]:
+        node = node.setdefault(k, {})
+    if value is DELETE:
+        node.pop(keys[-1], None)
+    else:
+        node[keys[-1]] = copy.deepcopy(value)
+
+
+def _table_key(k: str) -> Any:
+    return int(k) if k.isascii() and k.isdigit() else k
+
+
+def _current(ctx: Context, path: str, hand_doc: dict) -> Any:
+    target = hand_target(path)
+    if target is not None:
+        return _hand_get(hand_doc, *target)
+    parts = path.split(".")
+    if len(parts) == 3 and parts[0] == "Recipes" and parts[2] in ("yieldMin", "yieldMax", "reagents"):
+        spell = _table_key(parts[1])
+        name = "yield" if parts[2] == "yieldMin" else parts[2]
+        for variants in ctx.tables.get("Recipes", {}).values():
+            for v in variants if isinstance(variants, list) else ():
+                if isinstance(v, dict) and v.get("spell") == spell:
+                    return v.get(name)
+        return None
+    node: Any = ctx.tables.get(parts[0])
+    for k in parts[1:]:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(_table_key(k))
+    return node
+
+
+def current(ctx: Context, path: str) -> Any:
+    """The current value at a data path (`None` when absent): hand data for hand paths, else the data tables."""
+    return _current(ctx, path, ctx.hand)
+
+
+def ledger_key(e: Measured | HandValue) -> str:
+    if isinstance(e, Measured):
+        return e.path
+    return "hand:%s.%s" % (e.section, ".".join(e.keys))
+
+
+def canonical(e: Measured | HandValue) -> str:
+    if isinstance(e, Measured):
+        return json.dumps({"confidence": e.confidence, "value": e.value}, sort_keys=True)
+    if e.value is DELETE:
+        return DELETE_TEXT
+    return json.dumps(e.value, sort_keys=True)
+
+
+def render_override(path: str, value: Any, confidence: str, reason: str, seen: dict[str, str]) -> str:
+    return '  ["%s"] = { value = %s, confidence = "%s", reason = %s, seen = %s },' % (
+        path, lua_inline(value), confidence, lua_inline(reason), lua_inline(seen))
+
+
+def _shown(value: Any, deleted: bool) -> str:
+    return "removed" if deleted else json.dumps(value, sort_keys=True)
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    try:
+        with part.open("w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(part, path)
+    finally:
+        if part.exists():
+            part.unlink()
+
+
+@dataclass
+class _Override:
+    row: str
+    key: str
+    path: str
+    value: Any
+    confidence: str
+    reason: str
+    seen: dict[str, str] | None   # None: a new line, its seen still to be filled
+
+
+class Editor:
+    def __init__(self, ctx: Context, paths: Any, ledger_path: Path):
+        self.ctx = ctx
+        self.paths = paths
+        self.ledger_path = Path(ledger_path)
+        self.build = ctx.build
+        self.conflicts: list[str] = []
+        self.dropped: list[tuple[str, str]] = []
+        self.written: list[str] = []
+        self.rolled_back: list[tuple[str, str]] = []
+        self.ledger: dict[str, dict] = {}
+        if self.ledger_path.is_file():
+            try:
+                doc = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                raise GenError(f"{self.ledger_path.name}: cannot read: {e}") from e
+            if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("entries"), dict):
+                raise GenError(f"{self.ledger_path.name}: not an ingest ledger (version 1)")
+            self.ledger = doc["entries"]
+        self._saved = copy.deepcopy(self.ledger)
+        self._hand = copy.deepcopy(ctx.hand)      # ctx.hand with every staged hand edit applied
+        self._hand_edits: list[tuple] = []        # ("set", section, keys, value) | ("conf", path, c) | SourceNote
+        self._overrides: list[_Override] = []
+
+    # -- staging -------------------------------------------------------------------------------------------
+
+    def _stage_hand(self, edit: tuple | SourceNote) -> None:
+        self._hand_edits.append(edit)
+        if isinstance(edit, SourceNote):
+            sec = self._hand[edit.section]
+            sec["source"] = sec["source"] + " " + edit.text
+        elif edit[0] == "set":
+            _hand_set(self._hand, edit[1], edit[2], edit[3])
+        else:
+            self._hand["confidence"]["data"][edit[1]] = edit[2]
+
+    def _note(self, section: str, row_id: str) -> None:
+        text = f"In-game check {self.build}, row {row_id} (docs/checklists/m1.md)."
+        if text not in self._hand[section]["source"]:
+            self._stage_hand(SourceNote(section, text))
+
+    def apply(self, row_id: str, edits: list) -> tuple[list[str], bool]:
+        conflicts: list[str] = []
+        any_correct = False
+        for e in edits:
+            key = ledger_key(e)
+            c = e.confidence if isinstance(e, Measured) else "C"
+            entry = self.ledger.get(key)
+            if entry is not None:
+                if entry["value"] == canonical(e):
+                    any_correct = any_correct or bool(entry["correct"])
+                else:
+                    conflicts.append(
+                        '%s: ingest set %s (%s) in row %s, the evidence now says %s (%s); to let ingest redo it, '
+                        'delete the "%s" entry from %s' % (
+                            key, _shown(entry["new"], entry["value"] == DELETE_TEXT), entry["confidence"],
+                            entry["row"], _shown(e.value, e.value is DELETE), c, key, self.ledger_path))
+                continue
+            if isinstance(e, HandValue):
+                cur = _hand_get(self._hand, e.section, e.keys)
+                same = cur is None if e.value is DELETE else cur == e.value
+                if same:
+                    continue
+                self._stage_hand(("set", e.section, e.keys, e.value))
+                self._note(e.section, row_id)
+            else:
+                target = hand_target(e.path)
+                cur = _current(self.ctx, e.path, self._hand)
+                if cur == e.value and self.ctx.label(e.path) == e.confidence:
+                    continue
+                self._stage_measured(row_id, key, e, cur, target)
+            correct = (cur is not None) if e.value is DELETE else cur != e.value
+            self.ledger[key] = {
+                "value": canonical(e), "old": copy.deepcopy(cur),
+                "new": None if e.value is DELETE else copy.deepcopy(e.value),
+                "confidence": c, "correct": correct, "row": row_id, "build": self.build,
+            }
+            any_correct = any_correct or correct
+        self.conflicts.extend(conflicts)
+        return conflicts, any_correct
+
+    def _stage_measured(self, row_id: str, key: str, e: Measured, cur: Any,
+                        target: tuple[str, tuple[str, ...]] | None) -> None:
+        if target is not None:
+            if cur != e.value:
+                self._stage_hand(("set", target[0], target[1], e.value))
+            self._stage_hand(("conf", e.path, e.confidence))
+            self._note(target[0], row_id)
+            self._note("confidence", row_id)
+        elif e.path in self.ctx.overrides:
+            seen = dict(self.ctx.overrides[e.path].seen)
+            self._overrides.append(_Override(row_id, key, e.path, e.value, e.confidence, e.reason, seen))
+        elif cur == e.value:
+            self._stage_hand(("conf", e.path, e.confidence))
+            self._note("confidence", row_id)
+        else:
+            self._overrides.append(_Override(row_id, key, e.path, e.value, e.confidence, e.reason, None))
+
+    # -- writing -------------------------------------------------------------------------------------------
+
+    def finish(self) -> list[str]:
+        """Write the staged edits (hand data, then Overrides.lua, then the ledger); return the written labels."""
+        try:
+            self._write_hand()
+            try:
+                self._write_overrides()
+            except GenError:
+                for o in self._overrides:
+                    if self._ours(o.key) and o.key in self.ledger:
+                        del self.ledger[o.key]
+                        self.rolled_back.append((o.row, o.key))
+                self._save_ledger()
+                raise
+            self._save_ledger()
+        finally:
+            self._hand_edits = []
+            self._overrides = []
+        return list(self.written)
+
+    def _ours(self, key: str) -> bool:
+        """The entry was made in this run (a saved entry is never rewritten or removed)."""
+        return key not in self._saved
+
+    def _write_hand(self) -> None:
+        if not self._hand_edits:
+            return
+        path = Path(self.paths.hand)
+        old = path.read_text(encoding="utf-8")
+        doc = json.loads(old)
+        for edit in self._hand_edits:
+            if isinstance(edit, SourceNote):
+                doc[edit.section]["source"] = doc[edit.section]["source"] + " " + edit.text
+            elif edit[0] == "set":
+                _hand_set(doc, edit[1], edit[2], edit[3])
+            else:
+                doc["confidence"]["data"][edit[1]] = edit[2]
+        new = json.dumps(doc, indent=2, ensure_ascii=True) + "\n"
+        if new != old:
+            _write(path, new)
+            self.written.append(HAND_LABEL)
+
+    def _write_overrides(self) -> None:
+        if not self._overrides:
+            return
+        path = Path(self.paths.data) / "Overrides.lua"
+        old = read_text(path)
+        lines = old.split("\n")
+        for o in self._overrides:
+            if o.seen is None:
+                continue
+            prefix = '  ["%s"] = ' % o.path
+            hits = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+            if len(hits) != 1:
+                raise GenError("Data/Overrides.lua: %s: expected one line, found %d" % (o.path, len(hits)))
+            lines[hits[0]] = render_override(o.path, o.value, o.confidence, o.reason, o.seen)
+        closing = [i for i, line in enumerate(lines) if line == "}"]
+        if not closing:
+            raise GenError("Data/Overrides.lua: no closing } line for the Overrides table")
+        head, tail = lines[:closing[-1]], lines[closing[-1]:]
+
+        new = [o for o in self._overrides if o.seen is None]
+        pending = list(new)
+
+        def candidate() -> str:
+            added = [render_override(o.path, o.value, o.confidence, o.reason, o.seen or {}) for o in new]
+            return "\n".join(head + added + tail)
+
+        last = None
+        handled: set[str] = set()
+        for _ in range(MAX_PASSES if pending else 0):
+            last = build_mod.build(
+                sources_file=self.paths.sources, cache=self.paths.cache, data_dir=self.paths.data,
+                hand_file=self.paths.hand, verify_hashes=self.paths.verify_hashes, overrides_text=candidate())
+            by_path: dict[str, Any] = {}
+            for p in last.problems:
+                by_path.setdefault(p.path, p)
+            handled = set()
+            for o in list(pending):
+                p = by_path.get(o.path)
+                if p is None:
+                    continue
+                if p.kind == "REVIEW":
+                    o.seen = dict(p.seen)
+                elif p.kind == "UNKNOWN":
+                    self._drop(o, "%s: no source has this path; edit it by hand" % o.path)
+                    new.remove(o)
+                else:
+                    continue
+                pending.remove(o)
+                handled.add(o.path)
+            if not pending or not handled:
+                break
+        if pending:
+            rest = sorted((p for p in last.problems if p.path not in handled), key=lambda p: p.path)
+            if rest:
+                why = rest[0].text
+            else:
+                why = next((w for o in pending for w in last.warnings if w.endswith(": " + o.path)),
+                           "no problem reported")
+            for o in pending:
+                self._drop(o, "%s: the build stopped before reaching this path (%s); edit it by hand"
+                           % (o.path, why))
+                new.remove(o)
+        text = candidate()
+        if text != old:
+            _write(path, text)
+            self.written.append(OVERRIDES_LABEL)
+
+    def _drop(self, o: _Override, conflict: str) -> None:
+        self.conflicts.append(conflict)
+        self.dropped.append((o.row, conflict))
+        if self._ours(o.key):
+            self.ledger.pop(o.key, None)
+
+    def _save_ledger(self) -> None:
+        if self.ledger == self._saved:
+            return
+        text = json.dumps({"version": 1, "entries": self.ledger}, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
+        _write(self.ledger_path, text)
+        self._saved = copy.deepcopy(self.ledger)

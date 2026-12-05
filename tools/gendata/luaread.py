@@ -161,6 +161,7 @@ class _Reader:
         """Parse a table body; the opening brace has been consumed."""
         items: list[Any] = []
         keyed: dict[Any, Any] = {}
+        seen: set[Any] = set()
         open_pos = self.pos - 1
         while True:
             tok = self.peek()
@@ -179,13 +180,13 @@ class _Reader:
                 if close[0] != "]":
                     raise self.unexpected(close)
                 self._expect_eq()
-                self._store(keyed, key, self.value(), p, True)
+                self._store(keyed, seen, key, self.value(), p)
             elif kind == "ident" and self._named_key_follows(tok):
                 if val in LUA_KEYWORDS:
                     raise self.unexpected(tok)
                 self.next()
                 self._expect_eq()
-                self._store(keyed, val, self.value(), p, True)
+                self._store(keyed, seen, val, self.value(), p)
             else:
                 items.append(self.value())
             sep = self.peek()
@@ -193,7 +194,16 @@ class _Reader:
                 self.next()
             elif sep[0] != "}":
                 raise self.unexpected(sep)
-        if items and keyed:
+        if items and seen:
+            if self.allow_nil and all(
+                isinstance(k, int) and not isinstance(k, bool) and k > len(items) for k in seen
+            ):
+                # The game writes the high integer keys of an array as [n] = v after the items.
+                top = max(keyed, default=0)
+                out = items + [None] * (top - len(items))
+                for k, v in keyed.items():
+                    out[k - 1] = v
+                return out
             raise self.err("table mixes positional and keyed items", open_pos)
         return items if items else keyed
 
@@ -202,12 +212,13 @@ class _Reader:
         if tok[0] != "=":
             raise self.unexpected(tok)
 
-    def _store(self, d: dict, key: Any, value: Any, pos: int, skip_nil: bool = False) -> None:
-        if key in d:
+    def _store(self, d: dict, seen: set, key: Any, value: Any, pos: int) -> None:
+        """Store a keyed value; a keyed nil (SavedVariables mode) is left out but its key still counts."""
+        if key in seen:
             raise self.err("duplicate key %r" % (key,), pos)
-        if value is None and skip_nil:
-            return
-        d[key] = value
+        seen.add(key)
+        if value is not None:
+            d[key] = value
 
 
 def _parse_table_at(r: _Reader) -> Any:
@@ -242,7 +253,9 @@ def read_saved_variables(text: str, filename: str) -> dict[str, Any]:
         if tok[0] != "ident" or tok[1] in LUA_KEYWORDS:
             raise r.unexpected(tok)
         r._expect_eq()
-        r._store(out, tok[1], r.value(), tok[2])
+        if tok[1] in out:
+            raise r.err("duplicate key %r" % (tok[1],), tok[2])
+        out[tok[1]] = r.value()
 
 
 _LINE_END = re.compile(r"[ \t]*(--[^\n]*)?\r?(\n|\Z)")

@@ -48,3 +48,39 @@ def test_saved_variables_reject_code(text):
 def test_nil_still_rejected_in_data_files():
     with pytest.raises(GenError):
         parse_literal("{ a = nil }")
+
+
+def test_keyed_nil_is_left_out():
+    assert read_saved_variables('A = { ["a"] = nil, ["b"] = 1 }', "f") == {"A": {"b": 1}}
+
+
+def test_duplicate_top_level_name():
+    with pytest.raises(GenError, match=r"^f:2: duplicate key"):
+        read_saved_variables("A = 1\nA = 2", "f")
+
+
+def test_keyed_nil_counts_for_duplicates_and_mixing():
+    with pytest.raises(GenError, match="duplicate key"):
+        read_saved_variables('A = { ["a"] = nil, ["a"] = 1 }', "f")
+    with pytest.raises(GenError, match="mixes positional and keyed"):
+        read_saved_variables('A = { "x", ["k"] = nil }', "f")
+
+
+def test_sparse_list():
+    got = read_saved_variables('A = { "a", "b", [5] = "e" }', "f")
+    assert got == {"A": ["a", "b", None, None, "e"]}
+
+
+def test_integer_keys_only_stay_a_dict():
+    assert read_saved_variables("A = { [2587] = 50 }", "f") == {"A": {2587: 50}}
+
+
+@pytest.mark.parametrize("text", ['A = { "a", [1] = "x" }', 'A = { "a", ["k"] = 1 }', 'A = { "a", [0] = 1 }'])
+def test_other_mixes_still_rejected(text):
+    with pytest.raises(GenError, match="mixes positional and keyed"):
+        read_saved_variables(text, "f")
+
+
+def test_data_files_do_not_get_sparse_lists():
+    with pytest.raises(GenError, match="mixes positional and keyed"):
+        parse_literal('{ "a", "b", [5] = "e" }')

@@ -102,6 +102,19 @@ def cmd_verify(args) -> int:
     return 0
 
 
+def cmd_ingest(args) -> int:
+    from .ingest.run import IngestPaths, run_ingest  # run imports REPO and default_paths from this module
+
+    d = IngestPaths.defaults(args.wtf, args.milestone)
+    paths = IngestPaths(
+        wtf=args.wtf, sources=args.sources or d.sources, cache=args.cache or d.cache, data=args.data or d.data,
+        hand=args.hand or d.hand, state=args.state or d.state, checklist_md=args.checklist_md or d.checklist_md,
+        checklist_lua=args.checklist_lua or d.checklist_lua, verify_hashes=not args.no_verify_hashes)
+    code, report = run_ingest(paths, args.milestone)
+    print(report)
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     d = default_paths()
     p = argparse.ArgumentParser(prog="gen_data.py")
@@ -127,6 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--data", type=Path, default=d["data"])
     v.add_argument("--hand", type=Path, default=d["hand"])
     v.set_defaults(func=cmd_verify)
+    i = sub.add_parser("ingest", help="judge the in-game checklist recordings, edit data, rebuild and report")
+    i.add_argument("--wtf", type=Path, required=True)
+    i.add_argument("--milestone", default="m1")
+    for name in ("--sources", "--cache", "--data", "--hand", "--state", "--checklist-md", "--checklist-lua"):
+        i.add_argument(name, type=Path, default=None)
+    i.add_argument("--no-verify-hashes", action="store_true")
+    i.set_defaults(func=cmd_ingest)
     return p
 
 

@@ -63,4 +63,5 @@ Init.On("PLAYER_LOGIN", function()
     helper = API.GetHelperVersion(), fnLoaded = API.IsFnLoaded(), fnVersion = API.GetFnVersion(),
     firstLoaded = ns.firstLoaded,
   })
+  ns.Recorders.Start()
 end)

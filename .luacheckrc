@@ -30,9 +30,12 @@ files["Core/API.lua"] = {
 -- dev/!ForevernomicsDev/API.lua is the only helper file that touches game globals; the others stay pure.
 files["dev/!ForevernomicsDev/API.lua"] = {
   read_globals = {
-    "C_AddOns", "C_Timer", "CreateFrame", "DEFAULT_CHAT_FRAME", "GetBuildInfo", "GetRealmName",
-    "GetServerTime", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "issecretvalue",
-    "seterrorhandler",
+    "C_AddOns", "C_AuctionHouse", "C_CurrencyInfo", "C_Item", "C_Map", "C_MerchantFrame", "C_Reputation",
+    "C_SpellBook", "C_Timer", "C_TradeSkillUI", "CreateFrame", "DEFAULT_CHAT_FRAME", "Enum", "GetBuildInfo",
+    "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxNumItems", "GetInboxText", "GetMerchantItemID",
+    "GetMerchantNumItems", "GetMoney", "GetRealmName", "GetRealZoneText", "GetServerTime", "GetSubZoneText",
+    "GetZoneText", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "hooksecurefunc",
+    "issecretvalue", "seterrorhandler",
     SlashCmdList = { fields = { FNDEV = { read_only = false } }, other_fields = true },
   },
   globals = { "ForevernomicsDevDB", "SLASH_FNDEV1" },

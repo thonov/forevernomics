@@ -129,3 +129,169 @@ end
 function API.Print(text)
   safe(function() DEFAULT_CHAT_FRAME:AddMessage((tostring(text):gsub("|", "||"))) end)
 end
+
+-- Recorder reads (each fact under its own guard; nil or a missing field means "unknown") -------------------
+
+function API.GetMoney()
+  return safe(function() return GetMoney() end)
+end
+
+function API.GetCurrency(id)
+  return safe(function()
+    local info = C_CurrencyInfo.GetCurrencyInfo(id)
+    if info then return { name = info.name, quantity = info.quantity } end
+  end)
+end
+
+function API.GetFaction(id)
+  return safe(function()
+    local info = C_Reputation.GetFactionDataByID(id)
+    if info then return { name = info.name, reaction = info.reaction, standing = info.currentStanding } end
+  end)
+end
+
+-- Bag count (bags only, the call's default).
+function API.GetItemCount(id)
+  return safe(function() return C_Item.GetItemCount(id) end)
+end
+
+function API.IsSpellKnown(id)
+  return safe(function() return C_SpellBook.IsSpellKnown(id) end) == true
+end
+
+-- The player's location, as Core/API.lua and probe P04 read it.
+function API.GetAHLocation()
+  local map = safe(function() return C_Map.GetBestMapForUnit("player") end)
+  return {
+    map = map,
+    mapName = safe(function() return C_Map.GetMapInfo(map).name end),
+    zone = safe(function() return GetZoneText() end),
+    realZone = safe(function() return GetRealZoneText() end),
+    subZone = safe(function() return GetSubZoneText() end),
+  }
+end
+
+local function itemOf(loc)
+  local id = safe(function()
+    if C_Item.DoesItemExist(loc) then return C_Item.GetItemID(loc) end
+  end)
+  local name = safe(function() return C_Item.GetItemName(loc) end)
+  return id, name
+end
+
+local postsHooked = false
+local postListeners = {}
+
+local function notifyPost(post)
+  for _, fn in ipairs(postListeners) do
+    local ok, err = pcall(fn, post)
+    if not ok then API.ReportError(err) end
+  end
+end
+
+-- fn({ item, name, qty, unitPrice|buyout }) after each auction post. Blizzard calls both through the
+-- C_AuctionHouse table, so a post-hook sees every post; the hooks are installed once.
+function API.HookAuctionPosts(fn)
+  postListeners[#postListeners + 1] = fn
+  if postsHooked then return end
+  postsHooked = true
+  safe(function()
+    hooksecurefunc(C_AuctionHouse, "PostCommodity", function(item, _, quantity, unitPrice)
+      local id, name = itemOf(item)
+      notifyPost({ item = id, name = name, qty = quantity, unitPrice = unitPrice })
+    end)
+  end)
+  safe(function()
+    hooksecurefunc(C_AuctionHouse, "PostItem", function(item, _, quantity, _, buyout)
+      local id, name = itemOf(item)
+      notifyPost({ item = id, name = name, qty = quantity, buyout = buyout })
+    end)
+  end)
+end
+
+-- Every invoice mail in the inbox; one unreadable mail is skipped, not the whole list.
+function API.GetInvoices()
+  local out = {}
+  local n = safe(function() return GetInboxNumItems() end) or 0
+  for i = 1, n do
+    local inv = safe(function()
+      if not select(5, GetInboxText(i)) then return nil end
+      local invoiceType, itemName, buyer, bid, buyout, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
+      return {
+        invoiceType = invoiceType, itemName = itemName, buyer = buyer, sender = select(3, GetInboxHeaderInfo(i)),
+        bid = bid, buyout = buyout, deposit = deposit, consignment = consignment, count = count,
+      }
+    end)
+    if inv then out[#out + 1] = inv end
+  end
+  return out
+end
+
+-- The open merchant's items. price is per stack lot; currency is the currency ID of an extended cost, or 0
+-- for an extended cost that is not a currency (items), so a reader never takes such a price as gold only.
+function API.GetMerchantItems()
+  local out = {}
+  local n = safe(function() return GetMerchantNumItems() end) or 0
+  for i = 1, n do
+    local id = safe(function() return GetMerchantItemID(i) end)
+    if id then
+      local entry = { item = id }
+      safe(function()
+        local info = C_MerchantFrame.GetItemInfo(i)
+        if not info then return end
+        entry.price, entry.stack = info.price, info.stackCount
+        if info.currencyID and info.currencyID ~= 0 then
+          entry.currency = info.currencyID
+        elseif info.hasExtendedCost then
+          entry.currency = 0
+        end
+      end)
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+
+local function flag(fn)
+  return safe(fn) == true
+end
+
+local function recipeOf(id)
+  local info = C_TradeSkillUI.GetRecipeInfo(id)
+  if not (info and info.learned) then return nil end
+  local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
+  if not (schematic and schematic.outputItemID) then return nil end
+  local reagents = {}
+  for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+    if slot.reagentType == Enum.CraftingReagentType.Basic and slot.dataSlotType == Enum.TradeskillSlotDataType.Reagent
+      and slot.reagents and slot.reagents[1] then
+      reagents[#reagents + 1] = { item = slot.reagents[1].itemID, qty = slot.quantityRequired }
+    end
+  end
+  return { spell = id, item = schematic.outputItemID, yieldMin = schematic.quantityMin,
+           yieldMax = schematic.quantityMax, reagents = reagents }
+end
+
+-- The player's own open profession window: { profession, recipes } with the learned recipes that make an
+-- item, or nil while the data source changes, for a linked, guild or NPC window, or when unreadable.
+function API.GetOpenRecipes()
+  if flag(function() return C_TradeSkillUI.IsDataSourceChanging() end)
+    or flag(function() return C_TradeSkillUI.IsTradeSkillLinked() end)
+    or flag(function() return C_TradeSkillUI.IsTradeSkillGuild() end)
+    or flag(function() return C_TradeSkillUI.IsNPCCrafting() end) then
+    return nil
+  end
+  local profession = safe(function()
+    local info = C_TradeSkillUI.GetChildProfessionInfo()
+    if not info or info.professionID == 0 then info = C_TradeSkillUI.GetBaseProfessionInfo() end
+    return info.parentProfessionName or info.professionName
+  end)
+  local recipeIDs = safe(function() return C_TradeSkillUI.GetFilteredRecipeIDs() end)
+  if not profession or type(recipeIDs) ~= "table" then return nil end
+  local recipes = {}
+  for _, id in ipairs(recipeIDs) do
+    local recipe = safe(function() return recipeOf(id) end)
+    if recipe then recipes[#recipes + 1] = recipe end
+  end
+  return { profession = profession, recipes = recipes }
+end

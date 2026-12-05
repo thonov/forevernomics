@@ -17,7 +17,23 @@ local function defaults()
     helperVersion = "0.1.0", fnVersion = "0.1.0",
     fnLoadedAtStart = false, -- Forevernomics' slash command already registered when the helper loads
     stack = "fake stack", -- what debugstack returns (error handler and Stack)
+    money = 0,
+    currencies = {}, -- [id] = { name, quantity }
+    factions = {}, -- [id] = { name, reaction, standing }
+    items = {}, -- [itemID] = bag count
+    spells = {}, -- [spellID] = true when known
+    location = {}, -- { map, mapName, zone, realZone, subZone }
+    invoices = {}, -- GetInvoices() entries
+    merchantItems = {}, -- GetMerchantItems() entries
+    openRecipes = nil, -- GetOpenRecipes() result
   }
+end
+
+local function deepCopy(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = deepCopy(v) end
+  return c
 end
 
 function FakeDevAPI.new(state)
@@ -94,6 +110,23 @@ function FakeDevAPI.new(state)
   function fake.ReportError(msg) pcall(errorHandler, msg) end
   function fake.RegisterSlash(fn) ctl.slash.FNDEV = { commands = { "/fnd" }, handler = fn } end
   function fake.Print(text) ctl.printed[#ctl.printed + 1] = text end
+
+  -- Recorder reads: fresh copies, as the game hands out fresh tables.
+  function fake.GetMoney() return s.money end
+  function fake.GetCurrency(id) return deepCopy(s.currencies[id]) end
+  function fake.GetFaction(id) return deepCopy(s.factions[id]) end
+  function fake.GetItemCount(id) return s.items[id] or 0 end
+  function fake.IsSpellKnown(id) return s.spells[id] == true end
+  function fake.GetAHLocation() return deepCopy(s.location) end
+  local postHooks = {}
+  function fake.HookAuctionPosts(fn) postHooks[#postHooks + 1] = fn end
+  -- An auction post as the game's post-hook sees it: { item, name, qty, unitPrice|buyout }.
+  function ctl.post(p)
+    for _, fn in ipairs(postHooks) do fn(deepCopy(p)) end
+  end
+  function fake.GetInvoices() return deepCopy(s.invoices) end
+  function fake.GetMerchantItems() return deepCopy(s.merchantItems) end
+  function fake.GetOpenRecipes() return deepCopy(s.openRecipes) end
 
   return fake
 end

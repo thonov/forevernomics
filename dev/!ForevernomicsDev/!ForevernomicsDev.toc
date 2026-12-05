@@ -8,5 +8,6 @@
 API.lua
 Store.lua
 Errors.lua
+Recorders.lua
 Init.lua
 Checklist.lua

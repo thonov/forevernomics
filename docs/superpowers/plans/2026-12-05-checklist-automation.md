@@ -25,7 +25,7 @@
 - Row statuses are exactly `pass`, `differs`, `open`, `unattributed`, `needs you`.
 - Edits are surgical: `Data/Overrides.lua` one line per entry in its existing style; `tools/hand_data.json` re-serialised as `json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`, which reproduces today's file byte for byte.
 - Paths: evidence archive `tools/.cache/devwatch/evidence.json`, report `tools/.cache/devwatch/last-report.txt`, edit ledger `tools/.cache/devwatch/applied.json`, watcher settings `tools/.local/devwatch.json` (git-ignored).
-- `tools/` stays stdlib-only; every text read/write passes `encoding="utf-8"` and every write `newline="\n"` (except `m1.md`, which keeps the line endings it was read with); default paths come from `REPO` in `tools/gendata/cli.py`; tests never touch the network.
+- `tools/` stays stdlib-only; every text read/write passes `encoding="utf-8"` and every write `newline="\n"` (except `m1.md`, which is read as `read_bytes().decode("utf-8")` and written as bytes by `markdown.write_if_changed`, so the line endings it was read with are kept); default paths come from `REPO` in `tools/gendata/cli.py`; tests never touch the network.
 - `ingest` never commits; the developer reviews `git diff` and commits by hand. Commit messages and PR bodies carry no Claude/AI attribution (no `Co-Authored-By` trailer, no "Generated with" line).
 - One character, one faction (Horde in M0's P13): no check may conclude anything about the other faction.
 - Branch `feature/m1-data`; push with `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -q origin feature/m1-data`; never merge, never force-push.
@@ -33,10 +33,10 @@
 ## Review Focus
 
 1. **The game's SavedVariables format.** Tab indentation, `-- [n]` index comments after list items, strings escaped as `\"`, `\\` and `\n`, integer keys such as `[2587]`, empty `{}` used for an empty list, and `nil` list holes. The reader must read all of them and still reject code. Pinned by Task 1 `test_reads_game_format` and `test_saved_variables_reject_code`.
-2. **The watcher fires twice on one `/reload`, or the developer reloads without playing.** A second `ingest` over the same recordings changes no file, adds no archive record and keeps every Result cell. Pinned by Task 8 `test_ingest_twice_changes_nothing`.
+2. **The watcher fires twice on one `/reload`, or the developer reloads without playing.** A second `ingest` over the same recordings changes no file, adds no archive record and keeps every Result cell, the Findings lines and `Checklist.lua`, also after a correction (the ledger, not the current data, keeps a corrected row `differs`). Pinned by Task 8 `test_ingest_twice_changes_nothing`, `test_correction_survives_second_run`, `test_ah_rekey_survives_second_run` and `test_cut_correction_twice_changes_nothing`.
 3. **A Performance Bonus doubles one crate turn-in, or two turn-ins of one group disagree.** No `C` from a single or a doubled sample; a disagreement is `needs you`. Pinned by Task 6 `test_doubled_turnin_is_not_applied` and `test_disagreeing_turnins_need_you`.
 4. **The live client is a newer build than the data** (the UI source moved to 1.60.1 (71309) on 2026-12-05, the data is 1.60.1.71139). Such records are listed in the report and change no file. Pinned by Task 8 `test_other_build_is_reported_not_applied`.
-5. **`m1.md` checked out with CRLF on the gaming PC** (`*.md` is not in `.gitattributes`). Edits keep CRLF, so `git diff` shows only the changed lines. Pinned by Task 7 `test_keeps_crlf`.
+5. **`m1.md` checked out with CRLF on the gaming PC** (`*.md` is not in `.gitattributes`). Edits keep CRLF, so `git diff` shows only the changed lines. Pinned by Task 7 `test_keeps_crlf` (on a string) and Task 8 `test_ingest_keeps_crlf_checklist` (through `run_ingest` on a file).
 
 ---
 
@@ -45,7 +45,8 @@
 - Local toolchain line (PowerShell), as in M1:
   `$env:PATH = "C:\tools\lua51\bin;C:\tools\w64devkit\bin;$env:LOCALAPPDATA\Programs\luacheck;$env:PATH"; $env:NoDefaultCurrentDirectoryInExePath = $null`
 - Full check, run at the end of every task: `py -m pytest tools -q`, `py tools\check_toc.py`, `busted -o plainTerminal`, `luacheck .`, `py tools\gen_data.py verify`. All pass; `verify: ok (stamp 389b4b3cfea7)` (the real data does not change in this plan).
-- Python tests for `ingest` run against copies of the M1 fixtures in `tmp_path`: `tests/fixtures/data/` (stamp `249570bda00c`, `clientBuild = "1.60.1.fixture"`), `tools/tests/fixtures/hand_data.json`, `tools/tests/fixtures/sources.json` and `tools/tests/fixtures/cache/`, built with `verify_hashes=False`. A shared pytest fixture `ingest_env(tmp_path)` (Task 3) creates that copy and returns an `IngestPaths`.
+- Python tests for `ingest` run against copies of the M1 fixtures in `tmp_path`: `tests/fixtures/data/` (stamp `249570bda00c`, `clientBuild = "1.60.1.fixture"`), `tools/tests/fixtures/hand_data.json`, `tools/tests/fixtures/sources.json` and `tools/tests/fixtures/cache/`, built with `verify_hashes=False`. A shared pytest fixture `ingest_env(tmp_path)` (Task 3) creates that copy and returns an `IngestPaths` (`wtf = tmp_path/"WTF"`, created by `make_wtf(ingest_env.wtf.parent, ...)`; `state = tmp_path/"devwatch"`).
+- Fixture facts the tasks rely on (checked): `tests/fixtures/data` Crates 248682 (Apprentice common, favor 5, no override), 248690 (Expert common, favor 15, override L `seen = { warlune = "nil", waylay = "15" }`), 248697 (Artisan common, favor 20 override U, options override L = 7911 x10, 10620 x20, 11370 x20); Vendor 3372 price 40 (override C); Recipes spell 2659 (Bronze Bar 2841) yield 2 / yieldMax 2, reagents 2840 x1 and 3576 x1; Writs 264011 (Journeyman, 3391 x1, quest 94004), 264037 (Journeyman, 8069 x200, quest 94237), 264089 (Expert, Alliance, 10498 x1, quest 94289); Rewards pouchCopper J 3486 / E 7509 / A 15047, pouchItem 284584 / 284585 / 284586, receipt favor 15 / item 262902 / rep 50 / minStanding Friendly, currency 3402 / 2587 / 2586, silver perFavor 50; Fees 0.05 / 0.05 / 0.15; AHZones 1434 Stranglethorn Vale / Booty Bay, 1446 Tanaris / Gadgetzan, 1452 Winterspring / Everlook. `tools/tests/fixtures/hand_data.json` holds the same data values and confidence patterns as `tools/hand_data.json` (some `source` texts differ) except `factionWrits` = `{"264089": "Alliance", "264136": "Horde"}`.
 - **[DEVELOPER ACTION]** needs the gaming PC.
 
 ## File structure
@@ -63,7 +64,8 @@ dev/!ForevernomicsDev/              helper addon (junctioned to Interface\AddOns
   Checklist.lua    GENERATED by ingest (git-ignored)
 tests/dev/                          busted specs for the helper
 tests/helpers/fake_dev_api.lua      fake of dev/!ForevernomicsDev/API.lua
-tests/helpers/dev_addon.lua         loads the helper toc into a sandbox
+tests/helpers/dev_addon.lua         loads the helper toc into a sandbox (through tests/helpers/addon.lua)
+tests/fixtures/dev/Checklist.lua    golden Checklist.lua (Task 8), loaded by a Task 11 spec
 tools/gendata/luaread.py            + read_saved_variables()
 tools/gendata/build.py              + build(..., overrides_text=None)
 tools/gendata/ingest/
@@ -71,7 +73,7 @@ tools/gendata/ingest/
   model.py         Status, Row, Action, Question, Verdict, combine()
   evidence.py      collect records from WTF, fn_fields(), Archive
   context.py       Context: archive records + current data, overrides, hand doc
-  edits.py         edit types, confirm/correct helpers, Editor (ledger, seen filling, file writes)
+  edits.py         Measured/HandValue edits, hand_target, current(), Editor (ledger, seen filling, file writes)
   changes.py       classify change records (fill, turn-in, pouch, writ, receipt, container)
   markdown.py      m1.md Result cells, header lines, generated blocks
   checklist_lua.py Checklist.lua for the helper
@@ -98,7 +100,8 @@ Checked on 2026-12-05 against a local clone (paths relative to `Interface/AddOns
 | Diplomat | `C_SpellBook.IsSpellKnown(1225485)` | doc/SpellBookDocumentation.lua:738 |
 | Identity | `UnitName("player")`, `GetRealmName()`, `UnitFactionGroup("player")`, `GetBuildInfo()`, `GetServerTime()` | doc/UnitDocumentation.lua:2489, ConnectionDocumentation.lua:69 |
 | AH | `AUCTION_HOUSE_SHOW` / `AUCTION_HOUSE_CLOSED`; post-hook `hooksecurefunc(C_AuctionHouse, "PostCommodity", fn(item, duration, quantity, unitPrice))` and `"PostItem"` `fn(item, duration, quantity, bid, buyout)` (Blizzard calls both through the table: `Blizzard_AuctionHouseUI/Shared/*SellFrame.lua`); item ID via `C_Item.DoesItemExist(loc)` then `C_Item.GetItemID(loc)`, name via `C_Item.GetItemName(loc)` | doc/AuctionHouseDocumentation.lua:864, :883; ItemDocumentation.lua:131, :551, :831 |
-| Mail | `MAIL_INBOX_UPDATE`; `GetInboxNumItems()`; `select(5, GetInboxText(i))` is `isInvoice`; `GetInboxInvoiceInfo(i)` → `invoiceType, itemName, playerName, bid, buyout, deposit, consignment, moneyDelay, etaHour, etaMin, count, commerceAuction` (no item ID; the cut is `consignment`) | Blizzard_MailFrame/MailFrame.lua:317, :781, :790 |
+| Mail | `MAIL_INBOX_UPDATE`; `GetInboxNumItems()`; `select(5, GetInboxText(i))` is `isInvoice`; `GetInboxInvoiceInfo(i)` → `invoiceType, itemName, playerName, bid, buyout, deposit, consignment, moneyDelay, etaHour, etaMin, count, commerceAuction` (no item ID; the cut is `consignment`); `GetInboxHeaderInfo(i)` → `packageIcon, stationeryIcon, sender, subject, money, ...` (the 3rd return is the sender) | Blizzard_MailFrame/MailFrame.lua:317, :781, :790; `GetInboxHeaderInfo` in `InboxMixin:Update` (same file) |
+| Location | `C_Map.GetBestMapForUnit("player")` (map), `C_Map.GetMapInfo(map).name` (mapName), `GetZoneText()`, `GetRealZoneText()`, `GetSubZoneText()` | already used by the shipped addon and its probe P04: Core/API.lua:171, :175, :180–182 |
 | Professions | `TRADE_SKILL_LIST_UPDATE` (skip while `C_TradeSkillUI.IsDataSourceChanging()`); skip `IsTradeSkillLinked()`, `IsTradeSkillGuild()`, `IsNPCCrafting()`; `GetFilteredRecipeIDs()` (no `GetAllRecipeIDs`); recipe ID = spell ID; `GetRecipeInfo(id).learned`; `GetRecipeSchematic(id, false)` → `outputItemID` (nilable), `quantityMin`, `quantityMax`, `reagentSlotSchematics[i]` with `reagentType == Enum.CraftingReagentType.Basic` (1) and `dataSlotType == Enum.TradeskillSlotDataType.Reagent` → `reagents[1].itemID`, `quantityRequired`; name from `GetChildProfessionInfo()` (fall back to `GetBaseProfessionInfo()` when `professionID == 0`), `parentProfessionName or professionName` | doc/TradeSkillUIDocumentation.lua:639, :753, :1390; TradeSkillUITypesDocumentation.lua:243, :281; ProfessionsTemplates/Blizzard_Professions.lua:847 |
 | Errors | `geterrorhandler()` / `seterrorhandler(fn)`; the client passes only the message; `debugstack(level)` (one argument only); guard strings with `issecretvalue` | Blizzard_ScriptErrors/Blizzard_ScriptErrors.lua:59, :71, :101 |
 | Chat capture | `hooksecurefunc(DEFAULT_CHAT_FRAME, "AddMessage", fn(self, text, ...))` (Lua mixin method; a post-hook does not taint) | Blizzard_ChatFrameBase/Shared/ChatFrame.lua:35 |
@@ -107,25 +110,53 @@ Checked on 2026-12-05 against a local clone (paths relative to `Interface/AddOns
 
 Not provable from UI source: that a folder starting with `!` loads first (the native client decides). The helper records `firstLoaded` (Forevernomics' slash command not yet registered when the helper's first file ran) and row 1 reports it.
 
-## Helper record contract (shared by Tasks 2, 6, 9, 10 and 11)
+## Helper record contract (shared by Tasks 2, 3, 5, 6, 8, 9, 10 and 11)
 
 `ForevernomicsDevDB = { schema = 1, records = { ... }, errors = { ... } }`, account-wide. Caps: 2000 records, 200 errors, oldest dropped first.
 
 - Every record: `{ id = "<session>-<n>", session = <number>, kind = "<kind>", t = <GetServerTime()>, char = "<name>", realm = "<realm>", faction = "Horde"|"Alliance", build = "<version>.<build>", data = { ... } }`. `session` is `GetServerTime()` at the helper's `ADDON_LOADED`; `n` counts from 1 per session.
-- Every error: `{ id = "<session>-e<n>", session, t, build, msg = "<message>", stack = "<debugstack text>", count = <repeats in this session> }`.
+- Every error: `{ id = "<session>-e<n>", session, t, build, msg = "<message>", stack = "<debugstack text>", count = <repeats in this session>, fnVersion = "<Forevernomics toc Version>"|nil, helper = "<helper toc Version>" }` (spec 5.2: "saved with stack, addon version, client build and time").
 - `data` by kind (absent and zero fields are left out; integer keys are IDs):
   - `session`: `{ helper = "<toc Version>", fnLoaded = bool, fnVersion = "<Forevernomics toc Version>"|nil, firstLoaded = bool }`
-  - `change`: `{ money = int, favor = int, rep = { [factionID] = int }, standing = { [factionID] = reaction }, items = { [itemID] = int }, quests = { questID, ... }, merchant = bool, diplomat = bool }`; deltas over one change window; `standing` is the reaction after the window for each watched faction that has data
+  - `change`: `{ money = int, favor = int, rep = { [factionID] = int }, standing = { [factionID] = reaction }, items = { [itemID] = int }, quests = { questID, ... }, merchant = bool, diplomat = bool }`; deltas over one change window; `standing` is the reaction after the window for each watched faction that has data. Zero fields are left out, so a reader defaults `money`/`favor` to 0 and `rep`/`standing`/`items` to `{}`.
   - `ah`: `{ map = int, mapName = str, zone = str, realZone = str, subZone = str }`
   - `listing`: `{ item = int, name = str, qty = int, unitPrice = int|nil, buyout = int|nil, map = int|nil, subZone = str|nil }` (`unitPrice` for commodities, `buyout` for items)
-  - `invoice`: `{ invoiceType = str, itemName = str, buyer = str|nil, bid = int, buyout = int, deposit = int, consignment = int, count = int|nil }`
+  - `invoice`: `{ invoiceType = str, itemName = str, buyer = str|nil, sender = str|nil, bid = int, buyout = int, deposit = int, consignment = int, count = int|nil }` (`consignment` is the AH cut; `sender` is the mail's sender, the 3rd return of `GetInboxHeaderInfo(i)`)
   - `merchant`: `{ items = { { item = int, price = int, stack = int, currency = int|nil }, ... } }`
   - `recipes`: `{ profession = str, recipes = { { spell = int, item = int, yieldMin = int, yieldMax = int, reagents = { { item = int, qty = int }, ... } }, ... } }`
-  - `quest`: `{ accepted = questID }`
+  - `quest`: `{ accepted = questID, writs = { [itemID] = count } }` (`writs`: bag counts of the `watch.writs` items at accept time, zero counts left out)
   - `answer`: `{ row = "<row id>", subject = "<subject>", choice = "<choice key>" }`
   - `read`: `{ currencies = { [id] = name }, factions = { [id] = name } }`
   - `slash`: `{ args = str, ok = bool, err = str|nil, lines = { str, ... } }`
-- Python side: `collect` turns every dict key into `str` (so a fresh record equals its archived JSON copy) and judges treat an empty `{}` as an empty list (`as_list(v)` in `ingest.model`).
+- **Python side** (what `evidence.collect` returns; Tasks 3, 5, 6 and 8 read exactly this):
+  - Helper record: the full envelope `{"key", "id", "session", "kind", "t", "char", "realm", "faction", "build", "data"}`, with `key = f"{char}-{realm}|{id}"`.
+  - Helper error: `{"key": f"err|{id}", "id": id, "session": session, "kind": "error", "t": t, "build": build, "char": None, "realm": None, "faction": None, "data": {"msg": msg, "stack": stack, "count": count}}` plus `"fnVersion"` and `"helper"` in `data` when the error has them. A missing `stack` becomes `""`, a missing `count` becomes `1`.
+  - Probe run: `{"key", "id": None, "session": None, "kind": "probe", "t", "char", "realm", "faction", "build", "data": {"args": ..., "lines": [...]}}` (Task 2 gives the field sources).
+  - Every dict key under `data` is a `str`, made by one public function, `gendata.ingest.evidence.str_keys(v)` (recurses through dicts and lists; lists stay lists), so a fresh record equals its archived JSON copy. Judges index `data` with `str` keys only (`data["currencies"]["3402"]`, `standing["2587"]`, `items["248767"]`) and treat an empty `{}` as an empty list (`as_list(v)` in `ingest.model`).
+  - Every faction-dependent judgement uses the record's own top-level `faction` (for an invoice, the faction of its matched listing), never the latest session's.
+
+### `Checklist.lua` schema (written by Task 8, read by Tasks 9, 10 and 11)
+
+```
+-- GENERATED by tools/gen_data.py ingest. Do not edit.
+local _, ns = ...
+ns.Checklist = {
+  milestone = "<m>",
+  dataBuild = "<Meta.clientBuild>",
+  watch = <one line>,
+  rows = {
+    <one line per row>,
+  },
+}
+```
+
+- `watch = { items = { itemID, ... }, currencies = { 3402 }, factions = { 2586, 2587 }, spells = { 1225485 }, writs = { 264136, 264139, 264156, 264159 } }`. Every value is a sorted list of IDs, never a map (Lua reads it with `ipairs`). `currencies[1]` is Favor and `spells[1]` is Diplomat; `writs` are the faction writs whose bag counts the quest recorder saves.
+- Each row is `{ id = str, label = str, text = str, action = "slash"|"read"|"answer"|"passive", status = "pass"|"differs"|"open"|"unattributed"|"needs you", note = str, args = str, questions = {...}, reads = {...} }`. The last three are each present for one action kind only, and an empty one is left out:
+  - `args`: only when `action == "slash"`.
+  - `questions = { { subject = str, label = str, choices = { { key = str, label = str }, ... } }, ... }`: only when `action == "answer"`.
+  - `reads = { { kind = "currency"|"faction", id = int }, ... }`: only when `action == "read"`.
+- Rows are in `ROWS` order. An `answer` record maps `subject = question.subject` and `choice = choice.key`.
+- A golden copy, `tests/fixtures/dev/Checklist.lua` (Task 8), is pinned by a pytest and loaded by a busted spec (Task 11).
 
 ---
 
@@ -219,21 +250,33 @@ git commit -m "feat(tools): read the game's SavedVariables files"
 - Consumes: `read_saved_variables` (Task 1); the "Helper record contract" above (Tasks 9–11 write it).
 - Produces, in `gendata.ingest.evidence`:
   - `fn_fields(line: str) -> tuple[str, dict[str, str]]`: `"FN P09 11370=\"Dark Iron Ore\" x=1"` → `("P09", {"11370": "Dark Iron Ore", "x": "1"})`; values stay strings (`nil` stays `"nil"`).
-  - `collect(wtf: Path) -> list[dict]`: every helper record and error (from each `WTF/Account/*/SavedVariables/!ForevernomicsDev.lua`) and every probe run (from each `WTF/Account/*/*/*/SavedVariables/Forevernomics.lua`), each as a dict with `key: str` (archive key), `kind`, `t`, `char`, `realm`, `faction`, `build`, `data`.
-    - Helper record key: `f"{char}-{realm}|{id}"`; helper error key: `f"err|{id}"` (kind `"error"`).
-    - Probe run: kind `"probe"`, `char`/`realm` from the folder names, `data = {"args": ..., "lines": [...]}`, `build` from its `FN P00 build=` line when present else `None`, `faction` from `FN P13 faction=` when present else `None`, key `f"probe|{char}-{realm}|{t}|{sha256(json.dumps(lines))[:8]}"`.
+  - `str_keys(v: Any) -> Any`: a copy of `v` with every dict key turned into `str`, recursing through dicts and lists (lists stay lists). `collect` and the test helpers (Task 3) both use it.
+  - `collect(wtf: Path) -> list[dict]`: every helper record and error (from each `WTF/Account/*/SavedVariables/!ForevernomicsDev.lua`) and every probe run (from each `WTF/Account/*/*/*/SavedVariables/Forevernomics.lua`), each as a dict in exactly the "Python side" shape of the Helper record contract:
+    - Helper record: `{"key": f"{char}-{realm}|{id}", "id", "session", "kind", "t", "char", "realm", "faction", "build", "data"}`.
+    - Helper error: `{"key": f"err|{id}", "id", "session", "kind": "error", "t", "build", "char": None, "realm": None, "faction": None, "data": {"msg", "stack", "count"}}` (+ `fnVersion`, `helper` in `data` when present; missing `stack` → `""`, missing `count` → `1`).
+    - Probe run: `"id": None`, `"session": None`, kind `"probe"`, `char`/`realm` from the folder names, `data = {"args": ..., "lines": [...]}`, `build` from its `FN P00 build=` line when present else `None`, `faction` from `FN P13 faction=` when present else `None`, key `f"probe|{char}-{realm}|{t}|{sha256(json.dumps(lines))[:8]}"`.
+    - `data` goes through `str_keys`.
     - A file that fails to read is a `GenError` naming the file.
-    - Every dict key in `data` becomes `str` (see the contract).
-  - `class Archive` with `Archive.load(path: Path) -> Archive`, `.merge(records: list[dict]) -> list[str]` (the keys that were new, in input order), `.records -> list[dict]` sorted by `(t, key)`, `.save()`. File format: `{"version": 1, "records": {key: record}}`, `json.dumps(..., indent=1, sort_keys=True, ensure_ascii=True) + "\n"`. A key already present is never overwritten.
+  - `class Archive` with `Archive.load(path: Path) -> Archive`, `.merge(records: list[dict]) -> list[str]` (the keys that were new, in input order), `.records -> list[dict]` sorted by `(t, key)`, `.save()` (creates the parent folder). File format: `{"version": 1, "records": {key: record}}`, `json.dumps(..., indent=1, sort_keys=True, ensure_ascii=True) + "\n"`. A key already present is never overwritten.
 
 - [ ] **Step 1: Write the fixtures and failing tests**
 
-The two fixture files are in the game's format (tabs, `-- [n]`). The helper file holds one `session`, one `change`, one `answer` record and one error; the per-character file holds the two M0 probe runs from `docs/checklists/m0.md` lines 69–110 (copy those lines, then re-indent with tabs and add the `-- [n]` comments).
+The two fixture files are in the game's format (tabs, `-- [n]` index comments after list items, `["key"] = value`).
+
+- The helper file `!ForevernomicsDev.lua` holds `ForevernomicsDevDB = { ["schema"] = 1, ["records"] = {...}, ["errors"] = {...} }` with session `1796100000`, three records and one error. Every record and the error carry `build = "1.60.1.71139"` (the real data's `Meta.clientBuild`), and every record `char = "Thon"`, `realm = "Realm"`, `faction = "Horde"`:
+  - `1796100000-1` `session`: `{ helper = "0.1.0", fnLoaded = true, fnVersion = "0.1.0", firstLoaded = true }`, `t = 1796100000`;
+  - `1796100000-2` `change`: `{ money = 500 }` only (classifies as `Other` and edits nothing), `t = 1796100010`;
+  - `1796100000-3` `answer`: `{ row = "6", subject = "264136", choice = "can" }` (row 6 is report only, and the real data lists 264136 for Horde, so this is no conflict), `t = 1796100020`;
+  - error `1796100000-e1`: `msg = "Interface/AddOns/Forevernomics/Core/Probe.lua:3: fixture error"`, `stack = "Interface/AddOns/Forevernomics/Core/Probe.lua:3: in function <...>"`, `count = 1`, `t = 1796100005`, `fnVersion = "0.1.0"`, `helper = "0.1.0"`.
+- The per-character file `Forevernomics.lua` holds the two M0 probe runs: copy `docs/checklists/m0.md` lines 70–109 (the runs with `t = 1796078294` and `t = 1796078743`; line 69 is the bare `["probeLog"] = {` key and line 110 opens a third run, so neither is copied), re-indent with tabs, add `-- [1]` / `-- [2]` after the two run tables, and wrap them as `ForevernomicsChar = {\n\t["probeLog"] = {\n<runs>\n\t},\n}\n`.
 
 ```python
 def test_fn_fields():
     assert fn_fields('FN P04 map=1434 real="Stranglethorn Vale" sub="Booty Bay" npc=nil') == (
         "P04", {"map": "1434", "real": "Stranglethorn Vale", "sub": "Booty Bay", "npc": "nil"})
+
+def test_str_keys():
+    assert str_keys({1: {2587: [{3: 4}]}, "a": [1]}) == {"1": {"2587": [{"3": 4}]}, "a": [1]}
 
 def test_collect_reads_both_files():
     recs = collect(FIX / "devwatch" / "WTF")
@@ -241,6 +284,13 @@ def test_collect_reads_both_files():
     assert kinds == ["answer", "change", "error", "probe", "probe", "session"]
     probe = next(r for r in recs if r["kind"] == "probe")
     assert (probe["char"], probe["realm"], probe["build"], probe["faction"]) == ("Thon", "Realm", "1.60.1.71139", "Horde")
+    assert probe["id"] is None and probe["session"] is None
+    ans = next(r for r in recs if r["kind"] == "answer")
+    assert ans["key"] == "Thon-Realm|1796100000-3" and ans["session"] == 1796100000 and ans["build"] == "1.60.1.71139"
+    assert ans["data"] == {"row": "6", "subject": "264136", "choice": "can"}
+    err = next(r for r in recs if r["kind"] == "error")
+    assert err["key"] == "err|1796100000-e1" and err["session"] == 1796100000 and err["char"] is None
+    assert err["data"]["msg"].endswith("fixture error") and err["data"]["count"] == 1
 
 def test_archive_merge_is_append_only(tmp_path):
     a = Archive.load(tmp_path / "evidence.json")
@@ -271,7 +321,7 @@ Expected: FAIL, module `gendata.ingest.evidence` not found.
 - [ ] **Step 4: Run them to see them pass**
 
 Run: `py -m pytest tools/tests/test_ingest_evidence.py -q`
-Expected: 4 passed.
+Expected: 5 passed.
 
 - [ ] **Step 5: Commit**
 
@@ -289,21 +339,26 @@ git commit -m "feat(tools): collect helper and probe records into an evidence ar
 - Create: `tools/tests/conftest.py`, `tools/tests/devwatch_util.py`, `tools/tests/test_ingest_model.py`
 
 **Interfaces:**
+- Consumes: `evidence.str_keys` (Task 2); the "Python side" of the Helper record contract.
 - Produces, in `gendata.ingest.model`:
   - `Status = Literal["pass", "differs", "open", "unattributed", "needs you"]`; `STATUSES` in that order.
-  - Frozen dataclasses `Choice(key: str, label: str)`, `Question(subject: str, label: str, choices: tuple[Choice, ...])`, `Action(kind: Literal["slash", "read", "answer", "passive"], args: str = "", questions: tuple[Question, ...] = (), reads: tuple[tuple[str, int], ...] = ())`, `Row(id: str, label: str, text: str, section: str, action: Action, judge: Callable[[Context], Verdict])`. `section` is the m1.md section letter (`"A"`–`"F"`) whose evidence block gets the row's evidence.
+  - Frozen dataclasses `Choice(key: str, label: str)`, `Question(subject: str, label: str, choices: tuple[Choice, ...])`, `Action(kind: Literal["slash", "read", "answer", "passive"], args: str = "", questions: tuple[Question, ...] = (), reads: tuple[tuple[str, int], ...] = ())`, `Row(id: str, label: str, text: str, section: str, action: Action, judge: Callable[[Context], Verdict])`. `section` is the m1.md section letter (`"A"`–`"F"`); rows in A–E put their evidence in that section's `evidence-<letter>` block; section F (row 10) has no evidence block.
   - `@dataclass class Verdict: status: Status; note: str; edits: list = []; evidence: list[str] = []; findings: list[str] = []; carried: list[str] = []` (lists via `field(default_factory=list)`).
-  - `combine(statuses: Iterable[Status]) -> Status`: precedence `needs you` > `differs` > `pass` > `unattributed` > `open`; empty gives `open`.
+  - `combine(statuses: Iterable[Status]) -> Status`: precedence `needs you` > `differs` > `pass` > `unattributed` > `open`; empty gives `open`. (Used inside a judge to merge its own sub-results; the m1.md parent cells use a stricter rule, Task 8.)
   - `as_list(v: Any) -> list`: `[]` for `None` or `{}`, a list as is, a dict with keys `"1".."n"` (or `1..n`) as its values in key order.
-- Produces, in `gendata.ingest.context`: `@dataclass class Context` with `records: list[dict]`, `tables: dict[str, Any]` (every generated `Data/<Name>.lua` read with `read_data_file`), `overrides: dict[str, Override]`, `hand: dict` (plain `json.loads` of `hand_data.json`), `build: str` (`tables["Meta"]["clientBuild"]`), and:
-  - `Context.load(records: list[dict], data_dir: Path, hand_file: Path) -> Context`
+- Produces, in `gendata.ingest.context`: `@dataclass class Context` with `records: list[dict]`, `tables: dict[str, Any]` (every generated `Data/<Name>.lua` read with `read_data_file`; integer keys stay `int`), `overrides: dict[str, Override]`, `hand: dict` (plain `json.loads` of `hand_data.json`; keys are `str`), `build: str` (`tables["Meta"]["clientBuild"]`), and:
+  - `Context.load(records: list[dict], data_dir: Path, hand_file: Path) -> Context` (each record needs a `key`)
   - `all(*kinds: str) -> list[dict]`: records of those kinds, any build, sorted by `(t, key)`
   - `of(*kinds: str) -> list[dict]`: the same, limited to `build == self.build` or `build is None` (only these may lead to edits)
   - `foreign() -> list[dict]`: records whose build is set and differs from `self.build`
-  - `char() -> dict | None`: `{"char", "realm", "faction"}` of the latest `session` record
+  - `char() -> dict | None`: `{"char", "realm", "faction"}` of the latest `session` record by `(t, key)`, else of the latest record that has a `faction`; None when no record has one. Used only for the m1.md header (Task 8 step 5: the `Character(s) used` line when there is no session record); no judge calls it, and every faction-dependent judgement uses the record's own `faction`.
   - `label(path: str) -> str`: the effective confidence of a data path: the override's confidence when an override exists, else `hand.confidence_for(path, <hand confidence data>)`
 - Produces, in `gendata.checks`: `load(milestone: str) -> ModuleType` (imports `gendata.checks.<milestone>`; unknown name → `GenError(f"no checks for milestone {milestone}")`). A milestone module exposes `ROWS: list[Row]`, `MD_PARENTS: dict[str, tuple[str, ...]]`, `watch(ctx: Context) -> dict` and `finish(ctx: Context, verdicts: dict[str, Verdict]) -> None` (sign-off hook; it sets `verdicts["10"]`).
-- Produces, test-only: `tools/tests/devwatch_util.py` `make_wtf(root: Path, records=(), errors=(), probe_runs=(), char="Thon", realm="Realm") -> Path` (writes both SavedVariables files in the game's tab-indented format via `lua_inline` plus a `Name = ` prefix, returns the WTF folder) and `record(kind, data, *, t=1000, n=1, build="1.60.1.fixture", faction="Horde") -> dict` (a contract-shaped record). `tools/tests/conftest.py` fixture `ingest_env(tmp_path)` copies the M1 fixtures (see Plan conventions) and `docs/checklists/m1.md` into `tmp_path` and returns an `IngestPaths` (Task 8 defines the class; until then the fixture returns a `SimpleNamespace` with the same field names: `wtf, sources, cache, data, hand, state, checklist_md, checklist_lua, verify_hashes=False`).
+- Produces, test-only, in `tools/tests/devwatch_util.py`:
+  - `record(kind, data, *, t=1000, n=1, session=None, build="1.60.1.fixture", faction="Horde") -> dict`: with `s = t if session is None else session`, returns `{"id": f"{s}-{n}", "session": s, "kind": kind, "t": t, "char": "Thon", "realm": "Realm", "faction": faction, "build": build, "data": str_keys(data)}` (the collected shape without `key`).
+  - `error(msg, stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture") -> dict`: the collected error shape, `id = f"{s}-e{n}"`, `key = f"err|{id}"`, `data = {"msg": msg, "stack": stack, "count": count}`.
+  - `make_wtf(root: Path, records=(), errors=(), probe_runs=(), char="Thon", realm="Realm") -> Path`: writes `root/"WTF"/Account/ACC/SavedVariables/!ForevernomicsDev.lua` as `"ForevernomicsDevDB = " + lua_inline({"schema": 1, "records": [...], "errors": [...]}) + "\n"` and `root/"WTF"/Account/ACC/<realm>/<char>/SavedVariables/Forevernomics.lua` as `"ForevernomicsChar = " + lua_inline({"probeLog": list(probe_runs)}) + "\n"` (one line each; the game's tab-indented format is covered by the hand-written Task 1 and Task 2 fixtures), and returns `root/"WTF"`. `records` are `record()` dicts (a `key`, if any, is dropped before writing); `errors` are contract-shaped Lua errors (`msg`, `stack` at top level, as `ForevernomicsDevDB.errors` holds them), not `error()` dicts.
+- `tools/tests/conftest.py` fixture `ingest_env(tmp_path)` copies `tests/fixtures/data/` to `tmp_path/"Data"`, `tools/tests/fixtures/hand_data.json` to `tmp_path/"hand_data.json"`, `tools/tests/fixtures/sources.json` to `tmp_path/"sources.json"`, `tools/tests/fixtures/cache/` to `tmp_path/"cache"` and `docs/checklists/m1.md` (bytes) to `tmp_path/"m1.md"`, and returns an `IngestPaths` (Task 8 defines the class; until then a `SimpleNamespace` with the same fields): `wtf = tmp_path/"WTF"` (not created; `make_wtf(ingest_env.wtf.parent, ...)` creates it), `sources`, `cache`, `data`, `hand`, `state = tmp_path/"devwatch"` (not created), `checklist_md = tmp_path/"m1.md"`, `checklist_lua = tmp_path/"Checklist.lua"`, `verify_hashes=False`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -319,6 +374,12 @@ def test_as_list():
     assert as_list({}) == [] and as_list(None) == [] and as_list([1]) == [1]
     assert as_list({"2": "b", "1": "a"}) == ["a", "b"]
 
+def test_record_helpers_match_the_collected_shape():
+    r = record("answer", {"currencies": {3402: "x"}}, t=5, n=2)
+    assert (r["id"], r["session"], r["data"]) == ("5-2", 5, {"currencies": {"3402": "x"}})
+    e = error("boom", session=5, n=1)
+    assert (e["key"], e["kind"], e["faction"], e["data"]) == ("err|5-e1", "error", None, {"msg": "boom", "stack": "", "count": 1})
+
 def test_context_splits_builds(ingest_env):
     recs = [record("answer", {}, n=1), record("answer", {}, n=2, build="1.60.1.71309"),
             dict(record("probe", {}, n=3), build=None)]
@@ -328,19 +389,21 @@ def test_context_splits_builds(ingest_env):
     assert [r["id"] for r in ctx.of("answer", "probe")] == [recs[0]["id"], recs[2]["id"]]
     assert [r["id"] for r in ctx.foreign()] == [recs[1]["id"]]
     assert len(ctx.all("answer")) == 2
+    assert ctx.char() == {"char": "Thon", "realm": "Realm", "faction": "Horde"}
 
 def test_context_label(ingest_env):
     ctx = Context.load([], ingest_env.data, ingest_env.hand)
-    assert ctx.label("Crates.248697.options") == "L"      # override
-    assert ctx.label("Fees.Horde.cut") == "U"             # hand pattern
-    assert ctx.label("Crates.248682.favor") == "C"        # default
+    assert ctx.label("Crates.248697.options") == "L"      # fixture override, confidence L
+    assert ctx.label("Fees.Horde.cut") == "U"             # hand pattern Fees.*.cut
+    assert ctx.label("Crates.248682.favor") == "C"        # no override, no pattern
+    assert ctx.char() is None
 
 def test_unknown_milestone():
     with pytest.raises(GenError, match="no checks for milestone m9"):
         checks.load("m9")
 ```
 
-Check each expected label against the fixture's `Overrides.lua` and `hand_data.json` before running; adjust the path, not the rule, if the fixture differs.
+The expected labels were checked against the fixtures: `tests/fixtures/data/Overrides.lua` has `Crates.248697.options` with confidence `L`, and `tools/tests/fixtures/hand_data.json` has `"Fees.*.cut": "U"` and no pattern matching `Crates.248682.favor`.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -370,21 +433,60 @@ git commit -m "feat(tools): row model and judging context for ingest"
 - Modify: `tools/gendata/build.py` (`build()` gets `overrides_text: str | None = None`; when given it is used instead of reading `Data/Overrides.lua`, and the stamp is computed from it)
 
 **Interfaces:**
-- Consumes: `Context` (Task 3), `build.build`, `compare.Problem`, `luaemit.lua_inline`, `overrides.parse_overrides`.
+- Consumes: `Context` (Task 3), `build.build`, `compare.Problem`, `luaemit.lua_inline`, `overrides.parse_overrides`, `hand.confidence_for`.
+- The edit model: **judges report measurements, the Editor decides.** A judge never decides whether something is a confirmation or a correction; it says "the game shows `value` at data path `path`". The Editor compares that with the current data and its ledger, writes what is needed, and reports whether it was a correction.
 - Produces, in `gendata.ingest.edits`:
-  - Frozen dataclasses (the `Edit` union): `HandConfidence(path: str)`; `HandValue(section: str, keys: tuple[str, ...], value: Any, correct: bool = True)` (`value is DELETE` removes the key; `DELETE` is a module sentinel); `SourceNote(section: str, text: str)`; `OverrideSet(path: str, value: Any, confidence: str, reason: str, correct: bool)`.
-  - `confirm(ctx: Context, path: str, reason: str) -> list[Edit]`: `[]` when `ctx.label(path) == "C"`; an existing override → `[OverrideSet(path, <its value>, "C", reason, correct=False)]`; otherwise `[HandConfidence(path)]`.
-  - `correct(ctx: Context, path: str, value: Any, reason: str, confidence: str = "C") -> list[Edit]`: a hand-data path (`HAND_PATHS` below) → `[HandValue(section, keys, value), HandConfidence(path)]` (the second only when `confidence == "C"`); otherwise `[OverrideSet(path, value, confidence, reason, correct=True)]`.
-  - `HAND_PATHS`: `Rewards.<tier>.<favorCurrency|perFavor|pouchItem|sealedWrit>` → `("rewards", (tier, field))`; `Fees.<House>.cut` → `("fees", (House, "cut"))`; `AHZones.<map>.<zone|subzone>` → `("ahZones", (map, field))`; `Writs.<id>.faction` → `("factionWrits", (id,))`. Check these section names against `tools/hand_data.json` and `hand.PROVIDES` before writing them; the real names win.
-  - `edit_key(e: Edit) -> str | None`: `"confidence:<path>"`, `"hand:<section>.<k1>.<k2>"`, `"override:<path>"`; `None` for `SourceNote`.
-  - `class Editor(paths, ledger_path: Path, build: str)`, with `conflicts: list[str]` collecting every conflict from `apply` and `finish`:
-    - `apply(row_id: str, edits: list[Edit]) -> tuple[list[str], dict[str, bool]]`: returns `(conflicts, correct_by_key)`. Per edit with a key: no ledger entry → stage it and record `{"value": <canonical text>, "correct": e.correct, "row": row_id}`; a ledger entry with the same canonical text → stage nothing and report the ledger's `correct`; a different text → stage nothing, add a conflict `"<key>: ingest set <old> earlier, the evidence now says <new>; to let ingest redo it, delete the \"<key>\" entry from <ledger path>"`. Canonical text: `json.dumps(value, sort_keys=True)` for hand edits; `lua_inline({"confidence": c, "value": v})` for overrides (the reason is not compared, so a changing count in a reason never re-edits). `SourceNote` is staged when its text is not already in the section's `source`. For every hand section a staged `HandValue` or `HandConfidence` touches, `apply` also stages `SourceNote(section, f"In-game check {build}, row {row_id} (docs/checklists/m1.md).")` (spec 5.4 step 3: the run is noted in the section's `source`); `build` is the constructor argument (the data build, `ctx.build`).
-    - `finish() -> list[str]`: writes the staged edits and returns the repo-relative paths it changed (none when nothing was staged). `hand_data.json`: `json.loads`, edit, `json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`, written only if different. `Overrides.lua`: an existing entry's line (the one line starting `  ["<path>"] = `; zero or two matches is a `GenError`) is replaced, keeping its `seen`; a new entry is added as a new line before the closing `}` with `seen = {}`, then `build.build(..., overrides_text=<candidate>, verify_hashes=paths.verify_hashes)` is run and each new path's `REVIEW` problem supplies its `seen` (`Problem.seen`); a new path that gets `UNKNOWN` is dropped and becomes a conflict `"<path>: no source has this path; edit it by hand"`. Saves the ledger.
+  - Frozen dataclass `Measured(path: str, value: Any, reason: str, confidence: str = "C")`: the only edit judges make for data values. `confidence` is `"C"` except for the pouch-mean rule (`"L"`, Task 6).
+  - Frozen dataclass `HandValue(section: str, keys: tuple[str, ...], value: Any)`: a structural hand-data edit at `doc[section]["data"][k1]...[kn]`, used only by the row 5 rekey. Keys are always `str` (the JSON key strings: `str(map)`, `str(writ id)`, tier and field names). `value is DELETE` removes the key.
+  - `DELETE`: a module singleton (`class _Delete` whose `__repr__` returns `"DELETE"`; `DELETE = _Delete()`). It is never written to JSON. Its canonical ledger text is the fixed string `{"$delete": true}`; it counts as equal to an absent value.
+  - Frozen dataclass `SourceNote(section: str, text: str)`: internal to the Editor; judges never produce it.
+  - `hand_target(path: str) -> tuple[str, tuple[str, ...]] | None` (the `HAND_PATHS`; these are the only fields `tools/gendata/adapters/hand.py` accepts in `tools/hand_data.json`: `PROVIDES` plus the `ahZones`, `fees` and `factionWrits` sections; `rewards.currency` must hold exactly `favorCurrency`):
+    - `Fees.<Alliance|Horde|Neutral>.cut` → `("fees", (<House>, "cut"))`
+    - `AHZones.<map>.<house|zone|subzone>` → `("ahZones", (<map>, <field>))`
+    - `Rewards.<Journeyman|Expert|Artisan>.<pouchItem|sealedWrit>` → `("rewards", (<tier>, <field>))`
+    - `Rewards.currency.favorCurrency` → `("rewards", ("currency", "favorCurrency"))`
+    - `Rewards.silver.perFavor` → `("rewards", ("silver", "perFavor"))`
+    - `Writs.<id>.faction` → `("factionWrits", (<id>,))`
+    - anything else → `None`. Not hand paths (they come from Waylay, Warlune or wago and are corrected by overrides): `Rewards.<tier>.pouchCopper`, `Rewards.receipt.*`, `Rewards.firstCrate.*`, `Rewards.currency.hordeFaction` / `.allianceFaction`, `Crates.*`, `Recipes.*`, `Vendor.*`.
+  - `current(ctx: Context, path: str) -> Any`: the current value, `None` when absent. A hand path reads `ctx.hand[section]["data"]` at its keys. `Recipes.<spell>.<yieldMin|yieldMax|reagents>` reads the variant with `spell == <spell>` in any item's list of `ctx.tables["Recipes"]` (`yieldMin` is the variant's `yield`). Any other `<Table>.<key>.<field>` reads `ctx.tables[Table][key][field]`, with an all-digit key as `int`. `ctx.tables` already include the overrides. Judges use it too when they need a current value.
+  - `ledger_key(e) -> str`: `Measured` → its data path (`"Fees.Horde.cut"`); `HandValue` → `"hand:<section>.<k1>[.<k2>...]"` (`"hand:ahZones.1434"`). One key per data path, whatever the edit does.
+  - `canonical(e) -> str`: `Measured` → `json.dumps({"confidence": c, "value": v}, sort_keys=True)`; `HandValue` → `json.dumps(v, sort_keys=True)`, or `{"$delete": true}` for `DELETE`. The reason is never compared, so a changing count in a reason never re-edits.
+  - `class Editor(ctx: Context, paths, ledger_path: Path)`; `build = ctx.build` (the data build). Attributes: `conflicts: list[str]` (every conflict from `apply` and `finish`), `dropped: list[tuple[str, str]]` (`(row id, conflict)` for each override path `finish` dropped), `ledger: dict[str, dict]` (loaded at construction, `{}` when the file is missing; holds this run's new entries too).
+    - Ledger file: `{"version": 1, "entries": {key: entry}}`, `json.dumps(..., indent=1, sort_keys=True, ensure_ascii=True) + "\n"`, written only when it changed, parent folder created. Exactly one entry per key: `{"value": <canonical text>, "old": <JSON value before the first edit, null when absent>, "new": <JSON value written, null for DELETE>, "confidence": <c; "C" for a HandValue>, "correct": bool, "row": row_id, "build": build}`. An entry, once saved, is never rewritten.
+    - `apply(row_id: str, edits: list) -> tuple[list[str], bool]`: returns `(conflicts, any_correct)`. Per edit, with `key = ledger_key(e)`:
+      1. **The ledger has `key`.** Same canonical text → stage nothing; the edit contributes the entry's stored `correct`. Different text → stage nothing; conflict `"<key>: ingest set <entry new> (<entry confidence>) in row <entry row>, the evidence now says <new> (<c>); to let ingest redo it, delete the \"<key>\" entry from <ledger path>"` (values as `json.dumps(v, sort_keys=True)`, DELETE as `removed`).
+      2. **No entry.** `cur = current(ctx, path)` (a `HandValue`: the value at its section and keys in `ctx.hand`). For a hand path and for a `HandValue`, `cur` is read from the Editor's working copy of the hand document: `ctx.hand` with every hand edit staged earlier in this run applied, in staging order (so a `Measured("AHZones.1435.house", ...)` from row 9.3 sees the entry row 5a's `HandValue` added earlier in the same run). If `cur == value` (Python `==` on the parsed values; lists compare in order) and, for a `Measured`, `ctx.label(path) == confidence`: stage nothing, write no entry, contribute `False` (it was already so before ingest). Otherwise stage the file edits below and record the entry at once (so the same key from another row in this run hits rule 1), with `correct = (cur != value)` and `old = cur`.
+      3. **File edits of a staged `Measured`:** a hand path → set the hand value at `(section, keys)` when it differs, and set the exact key `path` in the hand `confidence` map to `confidence`. Any other path with an existing override (`ctx.overrides`) → replace that override's line with `value`, `confidence` and `reason`, keeping its `seen`. Any other path with no override and `cur == value` (only the label changes) → the exact key `path` in the hand `confidence` map (spec 5.4 step 3: a confirmed, unchanged value needs no override). Any other path → a new `Overrides.lua` line with `value`, `confidence`, `reason` and `seen = {}` (filled by `finish`). A staged `HandValue` edits `doc[section]["data"]` at its keys.
+      4. **Source notes:** for each hand section a staged edit touches (a `HandValue`: its section; a `Measured` on a hand path: its section; any edit of the `confidence` map: `"confidence"`), stage `SourceNote(section, f"In-game check {build}, row {row_id} (docs/checklists/m1.md).")` unless that text is already in the section's `source`. `finish` appends it as `source + " " + text`.
+    - `written: list[str]`: the labels of the files `finish` has written so far (starts empty; `run_ingest` reads it when `finish` raises).
+    - `rolled_back: list[tuple[str, str]]`: `(row id, ledger key)` of each staged `Overrides.lua` edit (replaced or new line) whose ledger entry `finish` removed because a `GenError` stopped it (step 3), in staging order; starts empty and stays empty when `finish` returns normally (paths dropped by the loop go to `dropped`, not here). `run_ingest` reads it when `finish` raises (Task 8 step 4).
+    - `finish() -> list[str]`: writes the staged edits and returns the labels of the files it wrote (`written`), in this order: `"tools/hand_data.json"`, `"Data/Overrides.lua"` (fixed labels, whatever the real paths, so tests under `tmp_path` get the same strings); `[]` when nothing was written.
+      1. `hand_data.json` first, so the candidate builds read the edited hand data: `json.loads`, apply the staged hand edits in staging order (`HandValue` creates missing intermediate dicts; `DELETE` is `parent.pop(kn, None)`; confidence keys are exact paths, wildcard patterns stay as they are; source notes), `json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`, written only if different (then `"tools/hand_data.json"` is appended to `written`).
+      2. `Overrides.lua` candidate text: an existing entry's line (the one line starting `  ["<path>"] = `; zero or two matches is a `GenError`) is replaced, keeping its `seen`; each new entry is added as a new line before the closing `}` with `seen = {}`. A replaced line keeps its `seen` and needs no build. **When no new entry was added, no candidate build runs:** the candidate text is written directly (if it changed) and the loop below is skipped. Otherwise repeat, at most 3 passes, while some new path still has `seen = {}` (the build stops at its first stage with problems: Crates/Writs/Rewards, then Recipes, then Vendor, so each pass settles the next stage):
+         1. `r = build.build(sources_file=paths.sources, cache=paths.cache, data_dir=paths.data, hand_file=paths.hand, verify_hashes=paths.verify_hashes, overrides_text=<candidate>)`.
+         2. For each new path that still has `seen = {}`: a `REVIEW` problem for it → re-render its line with `seen = Problem.seen`; an `UNKNOWN` problem → remove its line, conflict `"<path>: no source has this path; edit it by hand"`.
+         3. Stop when no new path is left with `seen = {}`, or when this pass filled or dropped nothing (a problem on a path ingest did not stage stopped the build first).
+         After the loop, every new path still at `seen = {}` is removed, with the conflict `"<path>: the build stopped before reaching this path (<text of the first remaining problem, sorted by path>); edit it by hand"`.
+         Every dropped path goes to `conflicts` and `dropped` (with the row of its ledger entry), and its ledger entry is removed before the ledger is saved, so a later run stages it, and reports it, again. `Overrides.lua` (`newline="\n"`) is written only after the loop and only if it changed (then `"Data/Overrides.lua"` is appended to `written`).
+      3. Save the ledger. A `GenError` raised by `build.build` inside the loop (for example `not in cache: wago ItemSparse.csv` from `sources.require_cached` when a cache file is missing) is not caught here: `Overrides.lua` is not written, the ledger entries of every staged `Overrides.lua` edit (replaced and new lines) are removed and each one's `(row, key)` is appended to `rolled_back`, the ledger is saved (the hand edits are already written and keep their entries), and the error propagates to `run_ingest` (Task 8 step 4 reports it). A later run stages those override edits again, because their entries are gone.
   - `render_override(path: str, value: Any, confidence: str, reason: str, seen: dict[str, str]) -> str`: `'  ["%s"] = { value = %s, confidence = "%s", reason = %s, seen = %s },' % (path, lua_inline(value), confidence, lua_inline(reason), lua_inline(seen))`.
 
 - [ ] **Step 1: Write the failing tests**
 
+All paths and values below were checked against the fixtures: `tests/fixtures/data` (Crates 248682 favor 5 with no override and label C; Crates 248690 favor 15 with an override `{ warlune = "nil", waylay = "15" }`, confidence L; Vendor 3372 price 40 with a C override; Recipes spell 2659 yield 2 / yieldMax 2; Rewards Expert pouchCopper 7509, label L, no override) and `tools/tests/fixtures/hand_data.json` (fees 0.05 / 0.05 / 0.15, all `U`). A new `Rewards.Expert.pouchCopper` override gets `REVIEW ... now waylay=7509` in the first build pass and a new `Recipes.2659.yieldMax` gets `now wago=2 warlune=2` only in the second.
+
 ```python
+NOTE = "In-game check 1.60.1.fixture, row 9.3 (docs/checklists/m1.md)."
+
+def editor(env, recs=()):
+    return Editor(Context.load(list(recs), env.data, env.hand), env, env.state / "applied.json")
+
+def hand(env):
+    return json.loads(env.hand.read_text(encoding="utf-8"))
+
+def ledger(env):
+    return json.loads((env.state / "applied.json").read_text(encoding="utf-8"))["entries"]
+
 def test_hand_json_round_trips_byte_for_byte():
     for p in (REPO / "tools/hand_data.json", FIX / "hand_data.json"):
         text = p.read_text(encoding="utf-8")
@@ -396,27 +498,78 @@ def test_render_override_reproduces_an_existing_line():
     o = parse_overrides(TEMPLATE.replace("{\n}", "{\n" + line + "\n}"))["Vendor.3372.price"]
     assert render_override(o.path, o.value, o.confidence, o.reason, o.seen) == line
 
-def test_confirm_and_correct_choose_the_target(ingest_env):
+def test_hand_target_and_current(ingest_env):
     ctx = Context.load([], ingest_env.data, ingest_env.hand)
-    assert confirm(ctx, "Crates.248682.favor", "r") == []
-    assert confirm(ctx, "Fees.Horde.cut", "r") == [HandConfidence("Fees.Horde.cut")]
-    assert confirm(ctx, "Crates.248690.favor", "r") == [OverrideSet("Crates.248690.favor", 15, "C", "r", correct=False)]
-    assert correct(ctx, "Fees.Neutral.cut", 0.1, "r") == [HandValue("fees", ("Neutral", "cut"), 0.1), HandConfidence("Fees.Neutral.cut")]
-    assert correct(ctx, "Rewards.Expert.pouchCopper", 7600, "r", "L") == [OverrideSet("Rewards.Expert.pouchCopper", 7600, "L", "r", correct=True)]
+    assert hand_target("Fees.Horde.cut") == ("fees", ("Horde", "cut"))
+    assert hand_target("AHZones.1434.house") == ("ahZones", ("1434", "house"))
+    assert hand_target("Rewards.currency.favorCurrency") == ("rewards", ("currency", "favorCurrency"))
+    assert hand_target("Rewards.currency.hordeFaction") is None and hand_target("Rewards.Expert.pouchCopper") is None
+    assert (current(ctx, "Fees.Horde.cut"), current(ctx, "Crates.248690.favor")) == (0.05, 15)
+    assert (current(ctx, "Recipes.2659.yieldMin"), current(ctx, "Rewards.Expert.pouchCopper")) == (2, 7509)
+    assert current(ctx, "Crates.999999.favor") is None
+
+def test_measured_equal_and_already_C_stages_nothing(ingest_env):
+    ed = editor(ingest_env)
+    assert ed.apply("9.7", [Measured("Crates.248682.favor", 5, "r")]) == ([], False)
+    assert ed.finish() == [] and not (ingest_env.state / "applied.json").exists()
+
+def test_confirm_of_a_hand_value_writes_its_C_key_and_notes(ingest_env):
+    ed = editor(ingest_env)
+    assert ed.apply("9.3", [Measured("Fees.Horde.cut", 0.05, "r")]) == ([], False)
+    assert ed.finish() == ["tools/hand_data.json"]
+    doc = hand(ingest_env)
+    assert doc["confidence"]["data"]["Fees.Horde.cut"] == "C" and doc["fees"]["data"]["Horde"]["cut"] == 0.05
+    assert doc["fees"]["source"].endswith(" " + NOTE) and doc["confidence"]["source"].endswith(" " + NOTE)
+    assert ledger(ingest_env)["Fees.Horde.cut"] == {"value": '{"confidence": "C", "value": 0.05}', "old": 0.05,
+        "new": 0.05, "confidence": "C", "correct": False, "row": "9.3", "build": "1.60.1.fixture"}
+
+def test_unchanged_waylay_value_gets_a_C_key_not_an_override(ingest_env):
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    ed = editor(ingest_env)
+    assert ed.apply("9a-d", [Measured("Rewards.currency.hordeFaction", 2587, "r")]) == ([], False)
+    assert ed.finish() == ["tools/hand_data.json"]
+    assert hand(ingest_env)["confidence"]["data"]["Rewards.currency.hordeFaction"] == "C"
+    assert (ingest_env.data / "Overrides.lua").read_bytes() == ov
+
+def test_confirm_on_an_override_rewrites_its_line(ingest_env):
+    ed = editor(ingest_env)
+    assert ed.apply("9.7", [Measured("Crates.248690.favor", 15, "measured")]) == ([], False)
+    assert ed.finish() == ["Data/Overrides.lua"]
+    o = load_overrides(ingest_env.data / "Overrides.lua")["Crates.248690.favor"]
+    assert (o.value, o.confidence, o.reason, o.seen) == (15, "C", "measured", {"warlune": "nil", "waylay": "15"})
+
+def test_correction_of_a_hand_value(ingest_env):
+    ed = editor(ingest_env)
+    assert ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")]) == ([], True)
+    assert ed.finish() == ["tools/hand_data.json"]
+    doc = hand(ingest_env)
+    assert doc["fees"]["data"]["Neutral"]["cut"] == 0.1 and doc["confidence"]["data"]["Fees.Neutral.cut"] == "C"
+    assert ledger(ingest_env)["Fees.Neutral.cut"]["old"] == 0.15 and ledger(ingest_env)["Fees.Neutral.cut"]["correct"] is True
 
 def test_new_override_gets_seen_from_the_build(ingest_env):
-    ed = Editor(ingest_env, ingest_env.state / "applied.json", "1.60.1.fixture")
-    ed.apply("9.11", [OverrideSet("Rewards.Expert.pouchCopper", 7600, "C", "measured", correct=True)])
+    ed = editor(ingest_env)
+    assert ed.apply("9.11", [Measured("Rewards.Expert.pouchCopper", 7600, "measured")]) == ([], True)
     assert ed.finish() == ["Data/Overrides.lua"]
     o = load_overrides(ingest_env.data / "Overrides.lua")["Rewards.Expert.pouchCopper"]
-    assert o.seen and o.value == 7600   # seen copied from the REVIEW "now" pairs
+    assert (o.value, o.confidence, o.seen) == (7600, "C", {"waylay": "7509"})
+    assert build(sources_file=ingest_env.sources, cache=ingest_env.cache, data_dir=ingest_env.data,
+                 hand_file=ingest_env.hand, verify_hashes=False).problems == []
+
+def test_new_overrides_in_two_stages_all_get_seen(ingest_env):
+    ed = editor(ingest_env)
+    ed.apply("9.11", [Measured("Rewards.Expert.pouchCopper", 7600, "measured")])
+    ed.apply("7", [Measured("Recipes.2659.yieldMax", 3, "r")])
+    assert ed.finish() == ["Data/Overrides.lua"] and ed.conflicts == []
+    ov = load_overrides(ingest_env.data / "Overrides.lua")
+    assert ov["Rewards.Expert.pouchCopper"].seen == {"waylay": "7509"}
+    assert ov["Recipes.2659.yieldMax"].seen == {"wago": "2", "warlune": "2"}
     assert build(sources_file=ingest_env.sources, cache=ingest_env.cache, data_dir=ingest_env.data,
                  hand_file=ingest_env.hand, verify_hashes=False).problems == []
 
 def test_existing_override_keeps_seen_and_only_its_line_changes(ingest_env):
     before = (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8").splitlines()
-    ed = Editor(ingest_env, ingest_env.state / "applied.json", "1.60.1.fixture")
-    ed.apply("8", [OverrideSet("Vendor.3372.price", 45, "C", "in game", correct=True)])
+    ed = editor(ingest_env)
+    assert ed.apply("8", [Measured("Vendor.3372.price", 45, "in game")]) == ([], True)
     ed.finish()
     after = (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8").splitlines()
     diff = [(a, b) for a, b in zip(before, after) if a != b]
@@ -424,22 +577,62 @@ def test_existing_override_keeps_seen_and_only_its_line_changes(ingest_env):
     assert "value = 45" in diff[0][1] and diff[0][0].split("seen = ")[1] == diff[0][1].split("seen = ")[1]
 
 def test_ledger_makes_edits_idempotent_and_never_reverts(ingest_env):
-    led = ingest_env.state / "applied.json"
-    e = [HandValue("fees", ("Neutral", "cut"), 0.1), HandConfidence("Fees.Neutral.cut")]
-    ed = Editor(ingest_env, led, "1.60.1.fixture"); ed.apply("9.3", e); assert ed.finish() == ["tools/hand_data.json"]
-    ed = Editor(ingest_env, led, "1.60.1.fixture"); conflicts, kinds = ed.apply("9.3", e)
-    assert ed.finish() == [] and conflicts == [] and kinds["hand:fees.Neutral.cut"] is True
-    ed = Editor(ingest_env, led, "1.60.1.fixture")
-    conflicts, _ = ed.apply("9.3", [HandValue("fees", ("Neutral", "cut"), 0.12)])
-    assert ed.finish() == [] and "hand:fees.Neutral.cut" in conflicts[0]
+    e = [Measured("Fees.Neutral.cut", 0.1, "r")]
+    ed = editor(ingest_env); ed.apply("9.3", e); assert ed.finish() == ["tools/hand_data.json"]
+    ed = editor(ingest_env)                     # the data now holds 0.1 with label C
+    assert ed.apply("9.3", e) == ([], True)     # the ledger keeps it a correction
+    assert ed.finish() == []
+    ed = editor(ingest_env)
+    conflicts, _ = ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.12, "r")])
+    assert ed.finish() == []
+    assert conflicts[0].startswith("Fees.Neutral.cut: ingest set 0.1 (C) in row 9.3, the evidence now says 0.12 (C)")
+
+def test_a_confirmed_value_cannot_be_revised_later(ingest_env):
+    ed = editor(ingest_env); ed.apply("9.11", [Measured("Rewards.Expert.pouchCopper", 7509, "r")]); ed.finish()
+    ed = editor(ingest_env)
+    conflicts, _ = ed.apply("9.11", [Measured("Rewards.Expert.pouchCopper", 7600, "mean", "L")])
+    assert ed.finish() == [] and conflicts[0].startswith("Rewards.Expert.pouchCopper: ingest set 7509 (C) in row 9.11")
+
+def test_delete_rekeys_and_is_ledgered(ingest_env):
+    rekey = [HandValue("ahZones", ("1434",), DELETE),
+             HandValue("ahZones", ("1435",), {"house": "Neutral", "zone": "Stranglethorn Vale", "subzone": "Booty Bay"})]
+    ed = editor(ingest_env)
+    assert ed.apply("5a", rekey) == ([], True)
+    assert ed.finish() == ["tools/hand_data.json"]
+    zones = hand(ingest_env)["ahZones"]["data"]
+    assert "1434" not in zones and zones["1435"]["subzone"] == "Booty Bay"
+    assert ledger(ingest_env)["hand:ahZones.1434"]["value"] == '{"$delete": true}'
+    ed = editor(ingest_env)
+    assert ed.apply("5a", rekey) == ([], True) and ed.finish() == [] and ed.conflicts == []
 
 def test_unknown_override_path_is_a_conflict(ingest_env):
-    ed = Editor(ingest_env, ingest_env.state / "applied.json", "1.60.1.fixture")
-    ed.apply("7", [OverrideSet("Recipes.999999.yieldMax", 2, "C", "r", correct=True)])
+    e = [Measured("Recipes.999999.yieldMax", 2, "r")]
+    ed = editor(ingest_env); ed.apply("7", e)
+    assert ed.finish() == [] and ed.conflicts[0].startswith("Recipes.999999.yieldMax: no source has this path")
+    assert ed.dropped == [("7", ed.conflicts[0])]
+    ed = editor(ingest_env); ed.apply("7", e)   # the dropped path left no ledger entry
     assert ed.finish() == [] and "no source has this path" in ed.conflicts[0]
-```
 
-The fixture paths and values in these tests (`Crates.248690.favor` = 15 with an override, `Rewards.Expert.pouchCopper`) are examples: check them against `tests/fixtures/data` and the fixture `Overrides.lua` and use real ones of the same kind. The rules asserted stay as written.
+def test_replaced_line_runs_no_candidate_build(ingest_env):
+    csv = ingest_env.cache / "wago" / "1.60.1.fixture" / "ItemSparse.csv"
+    csv.rename(csv.with_suffix(".bak"))          # any build.build would raise "not in cache"
+    ed = editor(ingest_env)
+    assert ed.apply("8", [Measured("Vendor.3372.price", 45, "in game")]) == ([], True)
+    assert ed.finish() == ["Data/Overrides.lua"] and ed.written == ["Data/Overrides.lua"]
+
+def test_build_error_in_finish_drops_override_entries(ingest_env):
+    csv = ingest_env.cache / "wago" / "1.60.1.fixture" / "ItemSparse.csv"
+    csv.rename(csv.with_suffix(".bak"))
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    ed = editor(ingest_env)
+    ed.apply("9.3", [Measured("Fees.Neutral.cut", 0.1, "r")])
+    ed.apply("7", [Measured("Recipes.2659.yieldMax", 3, "r")])      # a new path: needs a candidate build
+    with pytest.raises(GenError, match="not in cache"):
+        ed.finish()
+    assert ed.written == ["tools/hand_data.json"] and (ingest_env.data / "Overrides.lua").read_bytes() == ov
+    assert set(ledger(ingest_env)) == {"Fees.Neutral.cut"}
+    assert ed.rolled_back == [("7", "Recipes.2659.yieldMax")]
+```
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -470,10 +663,13 @@ git commit -m "feat(tools): surgical, ledgered data edits for ingest"
 - Create: `tools/gendata/checks/m1.py`, `tools/tests/test_checks_m1_simple.py`
 
 **Interfaces:**
-- Consumes: Tasks 3 and 4; `evidence.fn_fields`.
+- Consumes: Tasks 3 and 4 (`Measured`, `HandValue`, `DELETE`, `current`); `evidence.fn_fields`.
 - Produces, in `gendata.checks.m1`: `ROWS` (all rows below, in this order; the Task 6 judges are stubs returning `Verdict("open", "not judged yet")` until Task 6), `MD_PARENTS = {"9": ("9.3", "9.7", "9.11")}`, `watch(ctx)`, `finish(ctx, verdicts)`, and the constants:
-  `ORE_CRATE = 248697`; `M0_P09` (the P09 fields from m0.md's probe run, copied verbatim); `NEUTRAL_AH = (("5a", 1434, "Booty Bay"), ("5b", 1446, "Gadgetzan"), ("5c", 1452, "Everlook"))`; `FACTION_WRITS = (264136, 264139, 264156, 264159)`; `SEALED = range(248765, 248780)`; `POUCHES = (284584, 284585, 284586)`; `RECEIPT, CONTAINER, LABEL = 262902, 262917, 280179`; `FAVOR = 3402`; `FACTION_IDS = {"Alliance": 2586, "Horde": 2587}`; `FACTION_NAMES = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}`; `DIPLOMAT = 1225485`; `REACTIONS = {4: "Neutral", 5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}`.
-- `watch(ctx)` returns `{"items": sorted(Crates keys ∪ SEALED ∪ POUCHES ∪ Rewards pouchItem values ∪ {RECEIPT, CONTAINER, LABEL} ∪ Writs keys ∪ the item each writ requests), "currencies": [FAVOR], "factions": [2586, 2587], "spells": [DIPLOMAT]}`.
+  `ORE_CRATE = 248697`; `M0_P09 = {"11370": "Dark Iron Ore", "11099": "Dark Iron Ore", "tip248697": "Waylaid Crate: Artisan Ore / Requires Level 35"}` (the second M0 probe run's P09 line, `docs/checklists/m0.md:98`, as `fn_fields` parses it; the first run's line at `m0.md:78` is all `pending` and is not the reference); `NEUTRAL_AH = (("5a", 1434, "Booty Bay"), ("5b", 1446, "Gadgetzan"), ("5c", 1452, "Everlook"))`; `FACTION_WRITS = (264136, 264139, 264156, 264159)`; `SEALED = range(248765, 248780)`; `POUCHES = (284584, 284585, 284586)`; `RECEIPT, CONTAINER, LABEL = 262902, 262917, 280179`; `FAVOR = 3402`; `FACTION_IDS = {"Alliance": 2586, "Horde": 2587}`; `FACTION_NAMES = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}`; `DIPLOMAT = 1225485`; `REACTIONS = {4: "Neutral", 5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}`.
+- Two helpers shared by rows 5a–5c, row 5a's evidence and row 9.3 (Task 6), both in `gendata.checks.m1`:
+  - `ah_groups(ctx, row_map: int, row_subzone: str) -> dict[tuple[int, str, str], int]`: the `ah` records (`ctx.of`) with `data["map"] == row_map` or `data["subZone"] == row_subzone`, counted by the tuple `(map, realZone, subZone)`. It reads only records and the `NEUTRAL_AH` constants, never the hand data, so it gives the same groups before and after ingest rekeys an entry.
+  - `is_neutral(ctx, map: int | None, subzone: str | None) -> bool`: from the records, the `NEUTRAL_AH` constants and only those `ahZones` entries ingest never writes. True when `map` is set and is (a) a `NEUTRAL_AH` map, or (b) the map of the single tuple of `ah_groups(ctx, row map, row subzone)` for some `NEUTRAL_AH` row (a row with no tuple, or with two or more, adds nothing), or (c) `str(map)` is a key of `ctx.hand["ahZones"]["data"]` other than `"1434"`, `"1446"` and `"1452"` (the `str` of the `NEUTRAL_AH` maps). Also true when `subzone` is set and equals (d) a `NEUTRAL_AH` subzone, or (e) the subZone of such a single `ah_groups` tuple of a `NEUTRAL_AH` row, or (f) the `subzone` of an `ahZones` entry whose key is not the `str` of a `NEUTRAL_AH` map. Otherwise false. It gives the same answer before and after row 5 corrects a text or rekeys: row 5 writes `AHZones.<map>.zone|subzone` only under a `NEUTRAL_AH` map (which (c) and (f) skip), and a rekey adds only the key and subzone of a single `ah_groups` tuple (which (b) and (e) already give from the records) and removes only a `NEUTRAL_AH` map's key.
+- `watch(ctx)` returns `{"items": sorted(Crates keys ∪ SEALED ∪ POUCHES ∪ Rewards pouchItem values ∪ {RECEIPT, CONTAINER, LABEL} ∪ Writs keys ∪ FACTION_WRITS ∪ the item each writ requests), "currencies": [FAVOR], "factions": [2586, 2587], "spells": [DIPLOMAT], "writs": sorted(FACTION_WRITS)}` (the `watch` of the `Checklist.lua` schema).
 
 Rows (id, label, section, action, in-game text):
 
@@ -481,85 +677,183 @@ Rows (id, label, section, action, in-game text):
 |---|---|---|---|---|
 | 1 | Load | A | passive | `/reload` with the helper loaded; errors are captured |
 | 2 | Version | A | slash `version` | Press Run |
-| 3 | Ore names | B | slash `probe` | Press Run |
-| 4 | Ore fill | B | answer: subject `248697`, choices `only-11370` "Only 11370 fills it", `both` "11099 fills it too", `only-11099` "Only 11099 fills it" | Hold 20 of each Dark Iron Ore (11370 and 11099), open the Artisan Ore crate's fill, click what filled it |
+| 3 | Ore names | B | slash `probe` | Press Run (press it again after `/reload` if the names were still loading) |
+| 4 | Ore fill | B | answer: subject `248697`, label "Artisan Ore crate 248697", choices `only-11370` "Only 11370 fills it", `both` "11099 fills it too", `only-11099` "Only 11099 fills it" | Hold 20 of each Dark Iron Ore (11370 and 11099), open the Artisan Ore crate's fill, click what filled it |
 | 5a, 5b, 5c | Booty Bay AH / Gadgetzan AH / Everlook AH | C | passive | Open the AH there (the probe runs by itself); list one item there for row 9.3 |
-| 6 | Faction writs | C | answer: one question per `FACTION_WRITS` id, choices `can` "Can accept", `cannot` "Cannot accept" | Try to accept each writ on this character's faction, click the result |
+| 6 | Faction writs | C | answer: one question per `FACTION_WRITS` id (subject `str(id)`, label `f"Writ {id}"`), choices `can` "Can accept", `cannot` "Cannot accept" | Try to accept each writ on this character's faction, click the result |
 | 7 | Recipes | D | passive | Open each profession window |
 | 8 | Leaded Vial | D | passive | Open a vendor that sells Leaded Vial (3372) |
-| 9.3 | AH cut | E | passive | List one item for 10s or more at each house you reach; open the mailbox when it sells |
-| 9.7 | Crate Favor | E | passive | Fill crates and turn them in; two of each tier and colour |
-| 9.11 | Coin Pouch value | E | passive | Open Coin Pouches (two or more per tier) |
-| 9a-a | Pouch IDs | E | passive | Turn in writs (each gives a pouch) |
-| 9a-b | Receipt | E | passive | Buy receipt 262902, use it on an empty crate, turn in the container |
+| 9.3 | AH cut | E | passive | List one item for 10s or more at your faction's AH and at each neutral house you reach; open the mailbox when they sell |
+| 9.7 | Crate Favor | E | passive | Fill crates and turn them in, one at a time, at least 3 seconds apart; two of each tier and colour |
+| 9.11 | Coin Pouch value | E | passive | Open Coin Pouches one at a time, at least 3 seconds apart (two or more per tier) |
+| 9a-a | Pouch IDs | E | passive | Turn in writs (each gives a pouch), one at a time, at least 3 seconds apart |
+| 9a-b | Receipt | E | passive | Buy receipt 262902, use it on an empty crate, turn in the container; at least 3 seconds between steps |
 | 9a-c | First crate | E | passive | Not possible on this character |
 | 9a-d | Names | E | read: `("currency", 3402)`, `("faction", 2586)`, `("faction", 2587)` | Press Read |
 | 10 | Sign-off | F | passive | Review `git diff`, then commit |
 
-Judges in this task (each returns one `Verdict`; `<b>` is `ctx.build`; "latest" means the last by `(t, key)`):
+Rules for every judge (each returns one `Verdict`; `<b>` is `ctx.build`; "latest" means the last by `(t, key)`):
 
-- **1**: latest `session` record (any build). None → `open`. Forevernomics errors are `error` records of that session whose `msg` or `stack`, with `\` turned into `/`, contains `AddOns/Forevernomics/`. `pass` when `fnLoaded` and there are none; else `needs you` (note: the count and first message line). Evidence: `helper loaded first: yes|no` from `firstLoaded`.
-- **2**: latest `slash` record with `args == "version"` (any build); parse `data tables (\S+)` and `client (\S+)`. `pass` when both builds equal `ctx.build`; else `needs you` with note `client <c>, data tables <d>: rebuild the data for the client build`. No edits. (Check the exact `/fn version` output in `Core/Slash.lua` and match it.)
-- **3**: latest `probe` record with a `P09` line (any build): `pass` when its fields equal `M0_P09`, else `differs` with each differing field as a finding. No edits.
-- **4**: `answer` records with `row == "4"` (`ctx.of`). None → `open`. More than one distinct choice → `needs you`. `only-11370` → `confirm(ctx, "Crates.248697.options", f"confirmed in game {b}: only 11370 fills the bundle")`. `both` → `correct(ctx, "Crates.248697.options", <current value> + [{"item": 11099, "qty": 20}], f"confirmed in game {b}: 11370 and 11099 both fill the bundle")`. `only-11099` → `needs you` ("record it under Findings and ask before editing"). Missing override → `needs you`.
-- **5a–5c**: `ah` records (`ctx.of`) with `map == <map>` or `subZone == <subzone>`. None → `open`. A record with the map, `realZone` and `subZone` all equal to `ahZones` → `pass`, note `house unconfirmed until a sale here shows the Neutral cut (row 9.3)` unless `ctx.label(f"AHZones.{map}.house") == "C"`. Same subzone but a different map → `HandValue("ahZones", (<old map>,), DELETE)` plus `HandValue("ahZones", (<new map>,), {"house": "Neutral", "zone": realZone, "subzone": subZone})`; same map but different texts → `correct` on `AHZones.<map>.zone` / `.subzone`. Every `ah` record matching no `ahZones` entry adds evidence `AH at <realZone> / <subZone> (map <m>): not a known neutral house`.
-- **6**: report only, never an edit. `answer` records with `row == "6"` (any build), latest per subject. For each writ: `<id> (listed <faction or "no faction">): <can|cannot> accept on <char faction>`. A `can` on a writ listed for the other faction → `needs you`. All four answered and no conflict → `pass`; none → `open`. `carried`: `M1 follow-up: writs 264136, 264139, 264156 and 264159 on the other faction (one character)`.
-- **7**: `recipes` records (`ctx.of`), the latest per spell. For each recorded spell that is a variant in `Data/Recipes.lua` (any item's variant list): reagents compared as multisets of `(item, qty)`; `yieldMin` with the variant's `yield`, `yieldMax` with `yieldMax`. A reagent difference → `correct(ctx, f"Recipes.{spell}.reagents", <in-game list in in-game order>, f"in game {b}: reagents differ")`; yield differences likewise on `yieldMin` / `yieldMax`. A recorded spell whose item is in `Tracked` but which is no variant → `carried` `Discovery: recipe <spell> (item <item>) is not in Data/Recipes.lua`. Others are counted. No record → `open`; at least one compared and no difference → `pass`. Note: `compared <n>, differ <k>, other recipes <m>`. (Use the override path names `build`'s compare stage reports for recipes; read `compare.py` for them.)
-- **8**: `merchant` records (`ctx.of`). For each listed item that has a `Vendor` entry: `stack > 0`, `price % stack == 0` (else that item is `unattributed`), unit = `price // stack`; equal to `Vendor[id].price` → `confirm(ctx, f"Vendor.{id}.price", ...)` (usually `[]`), else `correct(...)`. Status follows item 3372: not seen → `open`.
+- **Judges report measurements; the Editor decides.** A judge puts `Measured(path, value, reason)` edits (Task 4) in `edits` for what the game showed, and returns `pass` for a row it could judge. It never calls a confirm/correct helper and never decides whether something is a correction: Task 8 turns a `pass` into `differs` when the Editor reports a correction in this run's edits, or when the ledger holds a correction entry for the row (`"row" == <row id>`, `"correct": true`). Only row 3 returns `differs` itself (a report-only text difference, no edits). A judge's edits and notes depend only on the records and on data ingest never writes: a judge that compares with a value or label ingest itself writes (a cut, an `ahZones` key, a confidence label) must give the same edits, status and note before and after that write (rows 5a–5c and 9.3 below say how). So a second run over the same records emits the same edits, which hit the ledger.
+- `edits` holds only certain edits. An uncertain part of a row sets its status (`needs you`, `unattributed`) and note; Task 8 applies a verdict's edits whatever its status.
+- Records that can lead to an edit come from `ctx.of`; data is indexed with `str` keys only; every faction-dependent judgement uses the record's own top-level `faction`, never `ctx.char()`.
+- A `needs you` note ends with the hand edit to make when there is one (for example `edit Data/Overrides.lua ["Crates.248697.options"] value` or `edit tools/hand_data.json fees.Horde.cut`).
+
+Judges in this task:
+
+- **1**: latest `session` record (any build). None → `open`. Its errors are the records `r` with `r["kind"] == "error"` and `r["session"] == latest["session"]`; an error is a Forevernomics error when `r["data"]["msg"]` or `r["data"]["stack"]`, with `\` turned into `/`, contains `AddOns/Forevernomics/`. `pass` when `data["fnLoaded"]` and there are none; else `needs you` (note: the count and the first message line). Evidence: `helper loaded first: yes|no` from `firstLoaded`.
+- **2**: latest `slash` record with `args == "version"` (any build). `/fn version` prints `Forevernomics <v> | saved data schema <s> | data tables <d> | client <c> (interface <i>)` (`Core/Slash.lua:32`); parse `data tables (\S+)` and `client (\S+)` from its `lines`. `pass` when both equal `ctx.build`; else `needs you` with note `client <c>, data tables <d>: rebuild the data for the client build`. No edits. None → `open`.
+- **3**: among `probe` records (any build), take their P09 lines with `fn_fields`. Skip a P09 line that has an `error` field or in which any field value is exactly `pending`. Use the resolved P09 line of the latest record. None: `open`, with note `P09 still pending; run /fn probe again after the items load` when at least one P09 line was skipped. Fields equal to `M0_P09` → `pass`. Otherwise `differs`, one finding per differing or missing field (`<field>: M0 <old>, now <new>`). No edits.
+- **4**: `answer` records with `data["row"] == "4"` (`ctx.of`). None → `open`. More than one distinct `choice` → `needs you`. No override `Crates.248697.options` in `ctx.overrides` → `needs you`. Else `cur = as_list(ctx.overrides["Crates.248697.options"].value)` and `base = [o for o in cur if o["item"] != 11099]`:
+  - `only-11370` → `pass`, `Measured("Crates.248697.options", base, f"confirmed in game {b}: only 11370 fills the bundle")`;
+  - `both` → `pass`, `Measured("Crates.248697.options", base + [{"item": 11099, "qty": 20}], f"confirmed in game {b}: 11370 and 11099 both fill the bundle")`;
+  - `only-11099` → `needs you`, note `only 11099 fills the bundle: record it under Findings and ask before editing Data/Overrides.lua ["Crates.248697.options"]`.
+  The list comes out the same whether or not an earlier ingest already appended 11099, so a second ingest matches the ledger (Task 8 `test_ingest_twice_changes_nothing`).
+- **5a–5c** (`<row map>`, `<row subzone>` from `NEUTRAL_AH`):
+  Every key below comes from the records and `NEUTRAL_AH`, never from the current `ahZones` keys, so the edits are the same before and after ingest rekeys an entry.
+  1. `groups = ah_groups(ctx, <row map>, <row subzone>)`. No groups → `open`. More than one distinct tuple → `needs you`, no edits, note `AH records disagree: <map>/<realZone>/<subZone> x<n>, ...; check in game, then edit tools/hand_data.json ahZones`. Exactly one tuple `(map, realZone, subZone)`:
+     - `map == <row map>`: no `ctx.hand["ahZones"]["data"]` entry under `str(<row map>)` → `needs you` (`no ahZones entry for map <row map>; add it to tools/hand_data.json ahZones by hand`). Otherwise `pass` with `Measured(f"AHZones.{map}.zone", realZone, f"in game {b}: AH map {map}")` and `Measured(f"AHZones.{map}.subzone", subZone, <same reason>)` (equal texts stage nothing; different ones are corrections).
+     - `map != <row map>` (then `subZone == <row subzone>`): the rekey, `pass` with `HandValue("ahZones", (str(<row map>),), DELETE)` and `HandValue("ahZones", (str(map),), {"house": "Neutral", "zone": realZone, "subzone": subZone})`, in that order.
+     A second run over the same records emits the same two `HandValue` edits; they hit the ledger, which keeps their `correct = True`, so the row stays `differs` (Task 8 step 3). When the hand data was already keyed at `str(map)` with that entry and there is no ledger entry, the `DELETE` of the absent `str(<row map>)` equals absent and the add equals the current entry, so nothing is staged and the row is `pass`. A later record that contradicts the tuple makes two tuples and `needs you`, never a rekey back.
+  2. The house note is not set here: `finish` adds it (below).
+  3. Row 5a's evidence (only there, so each is listed once) gets `AH at <realZone> / <subZone> (map <m>): not a known neutral house` for every `ah` record (`ctx.of`) with `not is_neutral(ctx, map, subZone)`.
+- **6**: report only, never an edit.
+  - Records: `ctx.all("answer")` with `data["row"] == "6"`, the latest per `data["subject"]`. Judge every answered subject, not only `FACTION_WRITS`; for subject `s`, `wid = int(s)`.
+  - Listed faction: `(ctx.tables["Writs"].get(wid) or {}).get("faction")`, else `ctx.hand["factionWrits"]["data"].get(s)`, else none. Character faction `F`: the answer record's own `faction`.
+  - Expected answer: listed `F` → `can`; listed for the other faction → `cannot`; not listed → `can` (open to both).
+  - Evidence per subject: `<id> (listed <faction or "no faction">): <can|cannot> accept on <F>`. For each answered or `FACTION_WRITS` writ `wid`, its quest is `(ctx.tables["Writs"].get(wid) or {}).get("quest")` (the fixture `Writs.lua` holds only 264011, 264037 and 264089, so 264136, 264139, 264156 and 264159 have none there); a writ with no quest gets no quest evidence line. For each `quest` record (`ctx.all`) whose `accepted` equals that quest: `writ <id>: quest <q> accepted at <t>`.
+  - A latest answer that differs from the expected one is a conflict, with one finding: `can` on a writ listed for the other faction → `Writ <id> is listed <other> but can be accepted on <F>: the factionWrits listing may be wrong`; `cannot` on a writ listed `F` → `Writ <id> is listed <F> but cannot be accepted on <F>: the listing may be wrong or the writ is gated (standing, daily, already done); check in game`; `cannot` on an unlisted writ → `Writ <id> (no faction listed) cannot be accepted on <F>: it may be <other>-only, or gated; check in game`.
+  - Status: any conflict → `needs you` (note names the writs); no answers → `open`; every `FACTION_WRITS` id answered with no conflict → `pass`; otherwise `open`.
+  - `carried`: `M1 follow-up: writs 264136, 264139, 264156 and 264159 on the other faction (one character)`.
+- **7**: `recipes` records (`ctx.of`), the latest per spell. For each recorded spell that is a variant in `ctx.tables["Recipes"]` (any item's variant list): `Measured(f"Recipes.{spell}.yieldMin", yieldMin, r)`, `Measured(f"Recipes.{spell}.yieldMax", yieldMax, r)` and `Measured(f"Recipes.{spell}.reagents", <in-game reagents as [{"item", "qty"}] sorted by item ID>, r)`, with `r = f"in game {b}: profession window"`. (Override paths are `Recipes.<spell>.yieldMin|yieldMax|reagents`; the generated variant names `yieldMin` `yield`; sources sort reagents by item ID, so an order difference alone is equal and stages nothing.) A recorded spell whose item is in `Tracked` but which is no variant → `carried` `Discovery: recipe <spell> (item <item>) is not in Data/Recipes.lua`. Others are counted. No record → `open`; at least one compared → `pass`. Note: `compared <n>, other recipes <m>` (differences show in Findings through the ledger).
+- **8**: `merchant` records (`ctx.of`), their entries whose `item` has a `ctx.tables["Vendor"]` entry. Skip an entry with `currency` set or `price == 0` (not counted, no edit). An entry with `stack <= 0` or `price % stack != 0` is malformed: it is left out and adds the evidence line `<id>: <price> per <stack> not a whole unit price`; an item whose entries are all malformed is `unattributed`, no edit. Per item, the highest `unit = price // stack` over its well-formed entries (the reason uses the entry that gave it; on a tie the latest by `(t, key)`) (a reputation or PvP-rank discount only lowers a price, so the highest is the base price):
+  - `unit >= current(ctx, f"Vendor.{id}.price")` → item `pass`, `Measured(f"Vendor.{id}.price", unit, f"in game {b}: {price} per {stack}")` (equal stages nothing, higher is a correction);
+  - lower → item `needs you`, no edit, note `<id>: <unit> in game vs <data> in data; possible reputation or PvP-rank discount, check at a vendor where you are Neutral or Friendly`.
+  The row status is item 3372's; 3372 not seen, or all its entries skipped → `open`. The other items' edits and notes are kept.
 - **9a-c**: always `open`; `carried`: `M1 follow-up (needs a fresh character): first-crate bonus, row 9a-c (Shipping Label 280179)`.
-- **9a-d**: latest `read` record (`ctx.of`). Currency 3402's name containing `Favor`, and the own faction's name (`FACTION_IDS[char faction]`) equal to `FACTION_NAMES[id]` → `pass` with `confirm` on the hand paths that hold the Favor currency and the own faction's ID. Anything else → `needs you` with the names read. `carried`: the other faction's ID (one character).
-- **finish** (row 10): `pass` when no row is `needs you` and every row other than 6 and 9a-c is `pass` or `differs`; else `open`, note `<n> open, <k> need you; review git diff, then commit`.
+- **9a-d**: latest `read` record (`ctx.of`), its own faction `F = rec["faction"]`, `own = FACTION_IDS[F]`. `data["currencies"]["3402"]` contains `Favor` and `data["factions"][str(own)] == FACTION_NAMES[own]` → `pass` with `Measured("Rewards.currency.favorCurrency", 3402, f"read in game {b}: currency 3402 is <name>")` (a hand path) and `Measured(f"Rewards.currency.{'hordeFaction' if F == 'Horde' else 'allianceFaction'}", own, f"read in game {b}: faction {own} is <name>")` (a Waylay path; the Editor writes its C key, or an override if it ever differs). Anything else → `needs you` with the names read. `carried`: `M1 follow-up: <other faction> faction ID <other id> (one character)`. None → `open`.
+- **10**: its `judge` returns `Verdict("open", "set by finish")` and is never relied on (Task 8 does not call it).
+- **finish(ctx, verdicts)**: runs after every edit is applied (Task 8 step 4), with the final statuses.
+  - House notes: for each row 5a–5c whose verdict is `pass` or `differs` (a corrected or rekeyed entry is `differs` by now) and whose `ah_groups(ctx, <row map>, <row subzone>)` gives exactly one tuple, with `key = str(map)` of that tuple (as in the judge, so the same key before and after a rekey), append the note `house unconfirmed until a sale here shows the Neutral cut (row 9.3)` unless `ctx.label(f"AHZones.{key}.house") == "C"` or `verdicts["9.3"].edits` holds a `Measured` with path `f"AHZones.{key}.house"`. A row whose `ah_groups` gives no tuple, or two or more, gets no house note (the judge never returns `pass` for it, but a caller may set the verdict by hand, as `test_signoff_open_until_rows_done` does); never unpack the tuple without checking the count.
+  - Row 10: look only at rows other than `"10"`. `verdicts["10"] = Verdict("pass", "review git diff, then commit")` when none of them is `needs you` and every one other than `"6"` and `"9a-c"` is `pass` or `differs`; else `Verdict("open", f"{n} open, {k} need you; review git diff, then commit")`, where `k` counts the `needs you` rows and `n` the other rows that are not `pass`/`differs`, both excluding 6, 9a-c and 10 (row 6 still blocks the pass when it is `needs you`). Row 10's `evidence` stays empty.
 
-- [ ] **Step 1: Write the failing tests** (one per judge; each builds records with `devwatch_util.record`, a `Context` over `ingest_env`, and asserts the `Verdict`)
+- [ ] **Step 1: Write the failing tests** (each builds records with `devwatch_util.record` / `error`, a `Context` over `ingest_env`, and asserts the `Verdict`)
 
 ```python
-def judge(row_id, recs, env):
-    for i, r in enumerate(recs): r["key"] = f"k{i}"
-    ctx = Context.load(recs, env.data, env.hand)
-    return next(r for r in m1.ROWS if r.id == row_id).judge(ctx)
+B = "1.60.1.fixture"
+OPTS = [{"item": 7911, "qty": 10}, {"item": 10620, "qty": 20}, {"item": 11370, "qty": 20}]   # fixture override value
 
-def test_ore_only_11370_confirms(ingest_env):
-    v = judge("4", [record("answer", {"row": "4", "subject": "248697", "choice": "only-11370"})], ingest_env)
+def context(recs, env):
+    for i, r in enumerate(recs): r.setdefault("key", f"k{i}")
+    return Context.load(recs, env.data, env.hand)
+
+def judge(row_id, recs, env):
+    return next(r for r in m1.ROWS if r.id == row_id).judge(context(recs, env))
+
+def pv(v):
+    return {(e.path, json.dumps(e.value, sort_keys=True)) for e in v.edits}
+
+def answer(row, subject, choice, n=1):
+    return record("answer", {"row": row, "subject": subject, "choice": choice}, n=n)
+
+def test_ore_only_11370_measures_the_current_list(ingest_env):
+    v = judge("4", [answer("4", "248697", "only-11370")], ingest_env)
     assert v.status == "pass"
-    assert len(v.edits) == 1 and v.edits[0].path == "Crates.248697.options"
-    assert v.edits[0].confidence == "C" and not v.edits[0].correct
-    assert v.edits[0].reason == "confirmed in game 1.60.1.fixture: only 11370 fills the bundle"
+    assert v.edits == [Measured("Crates.248697.options", OPTS, f"confirmed in game {B}: only 11370 fills the bundle")]
 
 def test_ore_both_appends_11099(ingest_env):
-    v = judge("4", [record("answer", {"row": "4", "subject": "248697", "choice": "both"})], ingest_env)
-    assert v.edits[0].value[-1] == {"item": 11099, "qty": 20} and v.edits[0].correct
+    v = judge("4", [answer("4", "248697", "both")], ingest_env)
+    assert v.status == "pass" and v.edits[0].value == OPTS + [{"item": 11099, "qty": 20}]
+
+def test_ore_both_is_stable_when_already_applied(ingest_env):
+    p = ingest_env.data / "Overrides.lua"
+    p.write_text(p.read_text(encoding="utf-8").replace("{ item = 11370, qty = 20 } }, confidence",
+                 "{ item = 11370, qty = 20 }, { item = 11099, qty = 20 } }, confidence"), encoding="utf-8", newline="\n")
+    v = judge("4", [answer("4", "248697", "both")], ingest_env)
+    assert v.edits[0].value == OPTS + [{"item": 11099, "qty": 20}]
+    assert [o["item"] for o in v.edits[0].value].count(11099) == 1
 
 def test_ore_conflicting_answers_need_you(ingest_env):
-    v = judge("4", [record("answer", {"row": "4", "subject": "248697", "choice": c}, n=i) for i, c in enumerate(["both", "only-11370"])], ingest_env)
+    v = judge("4", [answer("4", "248697", c, n=i) for i, c in enumerate(["both", "only-11370"])], ingest_env)
     assert v.status == "needs you" and v.edits == []
 
 def test_ah_location_pass_keeps_house_unconfirmed(ingest_env):
-    v = judge("5a", [record("ah", {"map": 1434, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
-    assert v.status == "pass" and v.edits == [] and "house unconfirmed" in v.note
+    ctx = context([record("ah", {"map": 1434, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
+    verdicts = {r.id: r.judge(ctx) for r in m1.ROWS if r.id != "10"}
+    assert verdicts["5a"].status == "pass"
+    assert pv(verdicts["5a"]) == {("AHZones.1434.zone", '"Stranglethorn Vale"'), ("AHZones.1434.subzone", '"Booty Bay"')}
+    m1.finish(ctx, verdicts)
+    assert "house unconfirmed" in verdicts["5a"].note
+
+def test_ah_house_note_dropped_when_9_3_measures_the_house(ingest_env):
+    ctx = context([record("ah", {"map": 1434, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
+    verdicts = {r.id: r.judge(ctx) for r in m1.ROWS if r.id != "10"}
+    verdicts["9.3"] = Verdict("pass", "", edits=[Measured("AHZones.1434.house", "Neutral", "r")])
+    m1.finish(ctx, verdicts)
+    assert "house unconfirmed" not in verdicts["5a"].note
+
+def test_ah_texts_corrected(ingest_env):
+    v = judge("5a", [record("ah", {"map": 1434, "realZone": "Stranglethorn", "subZone": "Booty Bay"})], ingest_env)
+    assert v.status == "pass" and ("AHZones.1434.zone", '"Stranglethorn"') in pv(v)
 
 def test_ah_new_map_rekeys(ingest_env):
     v = judge("5a", [record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})], ingest_env)
-    assert HandValue("ahZones", ("1434",), DELETE) in v.edits
+    assert v.edits == [HandValue("ahZones", ("1434",), DELETE),
+                       HandValue("ahZones", ("1435",), {"house": "Neutral", "zone": "Stranglethorn Vale", "subzone": "Booty Bay"})]
+
+def test_ah_disagreeing_records_need_you(ingest_env):
+    v = judge("5a", [record("ah", {"map": m, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"}, n=m) for m in (1434, 1435)], ingest_env)
+    assert v.status == "needs you" and v.edits == [] and "1434" in v.note and "1435" in v.note
+
+def test_ah_rekey_on_already_rekeyed_data_stages_nothing(ingest_env):
+    doc = json.loads(ingest_env.hand.read_text(encoding="utf-8"))
+    doc["ahZones"]["data"]["1435"] = doc["ahZones"]["data"].pop("1434")
+    ingest_env.hand.write_text(json.dumps(doc, indent=2, ensure_ascii=True) + "\n", encoding="utf-8", newline="\n")
+    recs = [record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})]
+    v = judge("5a", recs, ingest_env)
+    assert v.status == "pass" and v.edits == [HandValue("ahZones", ("1434",), DELETE),
+        HandValue("ahZones", ("1435",), {"house": "Neutral", "zone": "Stranglethorn Vale", "subzone": "Booty Bay"})]
+    ed = Editor(context(recs, ingest_env), ingest_env, ingest_env.state / "applied.json")
+    assert ed.apply("5a", v.edits) == ([], False) and ed.finish() == []
 
 def test_writ_listed_for_other_faction_needs_you(ingest_env):
-    v = judge("6", [record("answer", {"row": "6", "subject": "264089", "choice": "can"})], ingest_env)  # fixture lists 264089 as Alliance
+    v = judge("6", [answer("6", "264089", "can")], ingest_env)   # fixture Writs.lua lists 264089 as Alliance
     assert v.status == "needs you" and v.edits == []
 
-def test_recipe_yield_difference_is_an_override(ingest_env):
+def test_writ_listed_for_own_faction_cannot_needs_you(ingest_env):
+    v = judge("6", [answer("6", "264136", "cannot")], ingest_env)   # fixture hand factionWrits: 264136 Horde
+    assert v.status == "needs you" and v.edits == [] and len(v.findings) == 1
+
+def test_unlisted_writ_cannot_needs_you(ingest_env):
+    v = judge("6", [answer("6", "264159", "cannot")], ingest_env)   # 264159 is in neither fixture listing
+    assert v.status == "needs you" and v.edits == [] and "may be Alliance-only" in v.findings[0]
+
+def test_recipe_yield_difference_is_measured(ingest_env):
     rec = {"profession": "Mining", "recipes": [{"spell": 2659, "item": 2841, "yieldMin": 1, "yieldMax": 1,
            "reagents": [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}]}]}
     v = judge("7", [record("recipes", rec)], ingest_env)
-    assert {e.path for e in v.edits} == {"Recipes.2659.yieldMin", "Recipes.2659.yieldMax"}
+    assert v.status == "pass" and {e.path: e.value for e in v.edits} == {
+        "Recipes.2659.yieldMin": 1, "Recipes.2659.yieldMax": 1,
+        "Recipes.2659.reagents": [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}]}
+
+def test_vial_price_matches(ingest_env):
+    v = judge("8", [record("merchant", {"items": [{"item": 3372, "price": 200, "stack": 5}]})], ingest_env)
+    assert v.status == "pass" and [(e.path, e.value) for e in v.edits] == [("Vendor.3372.price", 40)]
 ```
 
-Add these five, with the expectations in their names and comments:
-- `test_recipe_reagent_order_alone_is_a_pass`: same reagents in another order → `pass`, no edits.
-- `test_vial_price_matches`: merchant price 200 for a stack of 5 with `Vendor[3372].price == 40` → `pass`, no edits.
-- `test_version_other_build_needs_you`: a `slash` record whose lines say client `1.60.1.71309` → `needs you`.
-- `test_load_counts_forevernomics_errors`: an error whose stack holds `Interface\AddOns\Forevernomics\Core\Probe.lua:3` → `needs you`.
-- `test_names_confirm_own_faction_only`: a Horde `read` record → `confirm` edits for the Favor currency and the Horde faction; `carried` names the Alliance one.
-
-The AH zone texts and the recipe values above are examples. Take the real ones from `tests/fixtures/data/*.lua` (pick a spell that is a variant there) before writing an expected value.
+Add these, with the expectations in their names and comments (fixture values: Recipes spell 2659 is Bronze Bar 2841, reagents 2840 x1 and 3576 x1, yield 2; `Vendor[3372].price == 40`; fixture Writs 264089 Alliance, hand factionWrits 264089 Alliance and 264136 Horde):
+- `test_recipe_reagent_order_alone_is_a_pass`: spell 2659 with yield 2/2 and reagents listed 3576 first → `pass`; the reagents edit's value is sorted by item ID and equals `current(ctx, "Recipes.2659.reagents")`.
+- `test_vial_discounted_price_needs_you`: 180 per 5 → `needs you`, `edits == []`.
+- `test_vial_extended_cost_skipped`: only an entry `{item: 3372, price: 0, stack: 1, currency: 3402}` → `open`, no edits.
+- `test_version_other_build_needs_you`: a `slash` record `{"args": "version", "ok": True, "lines": ["Forevernomics 0.1.0 | saved data schema 1 | data tables 1.60.1.fixture | client 1.60.1.71309 (interface 16001)"]}` → `needs you`.
+- `test_load_counts_forevernomics_errors`: `record("session", {"fnLoaded": True, "firstLoaded": True})` (session 1000) and `error("boom", stack="Interface\\AddOns\\Forevernomics\\Core\\Probe.lua:3: in function", session=1000)` → `needs you`; the same error with `session=999` → `pass`.
+- `test_probe_names_match_m0`: a probe record (t=1000) whose lines hold the resolved P09 line of `m0.md:98` and a later one (t=2000) whose P09 line is `FN P09 11370=pending 11099=pending tip248697=pending` → `pass`.
+- `test_probe_only_pending_is_open`: only the pending record → `open`, note `P09 still pending; run /fn probe again after the items load`.
+- `test_names_confirm_own_faction_only`: a Horde `read` record `{"currencies": {3402: "Merchant's Favor"}, "factions": {2587: "Durotar Supply and Logistics"}}` → `pass`, `{(e.path, e.value) for e in v.edits} == {("Rewards.currency.favorCurrency", 3402), ("Rewards.currency.hordeFaction", 2587)}`; `carried` names 2586.
+- `test_first_crate_always_open_and_carried`: no records → `open`, `carried` holds `Shipping Label 280179`.
+- `test_signoff_open_until_rows_done`: a context with no records and `verdicts` with every row `pass` except `"6"`, `"9a-c"` and `"10"` `open` → after `finish` (no error, though rows 5a–5c have no `ah_groups` tuple; they get no house note), `verdicts["10"].status == "pass"`; then `"4"` set to `needs you` and `finish` again → `"open"`, note starts `0 open, 1 need you`.
+- `test_is_neutral_same_after_a_text_correction`: records `[record("ah", {"map": 1434, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay Harbor"})]` → `m1.is_neutral(ctx, None, "Booty Bay Harbor")` is true and `m1.is_neutral(ctx, None, "Orgrimmar")` is false. Then set `ahZones.data["1434"]["subzone"]` to `"Booty Bay Harbor"` in `ingest_env.hand` (`json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`, as row 5a's correction writes it) and build the context again over the same records: the same two answers.
+- `test_is_neutral_same_after_a_rekey`: records `[record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})]` → `m1.is_neutral(ctx, 1435, None)` is true and `m1.is_neutral(ctx, 1454, None)` is false. Then rekey the hand data from `"1434"` to `"1435"` (as in `test_ah_rekey_on_already_rekeyed_data_stages_nothing`) and build the context again over the same records: the same two answers.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -586,34 +880,49 @@ git commit -m "feat(tools): M1 rows judged from answers, probes, AH, recipe and 
 
 **Files:**
 - Create: `tools/gendata/ingest/changes.py`, `tools/tests/test_ingest_changes.py`, `tools/tests/test_checks_m1_measured.py`
-- Modify: `tools/gendata/checks/m1.py` (replace the Task 5 stubs for 9.3, 9.7, 9.11, 9a-a, 9a-b)
+- Modify: `tools/gendata/checks/m1.py` (replace the Task 5 stubs for 9.3, 9.7, 9.11, 9a-a, 9a-b; add `CONTAINER_QUEST` and `ids`)
 
 **Interfaces:**
-- Consumes: Tasks 3–5.
-- Produces, in `gendata.ingest.changes`: frozen dataclasses `Fill(crate: int, sealed: int)`, `TurnIn(sealed: int, favor: int, money: int)`, `Pouch(item: int, money: int)`, `Writ(writ: int, pouch: int, rep: int)`, `ReceiptBuy(qty: int, favor: int, reaction: int | None)`, `ReceiptUse()`, `Container(rep: int, diplomat: bool)`, `Mixed(reason: str)`, `Other()`; and `classify(rec: dict, ids: Ids) -> event` where `Ids` (frozen dataclass) holds `crates, sealed, pouches, writs: frozenset[int]`, `writ_items: dict[int, tuple[int, int]]` (writ → requested item, qty), `receipt, container: int`, `own_faction: int`. `m1.ids(ctx) -> Ids` builds it.
+- Consumes: Tasks 3–5 (`Measured`, `current`, the Task 5 helpers `ah_groups` and `is_neutral`, the Task 5 judge rules: judges report `Measured` edits and return `pass`; Task 8 decides `differs`; edits and notes depend only on the records and on data ingest never writes).
+- Produces, in `gendata.ingest.changes`: frozen dataclasses `Fill(crate: int, sealed: int)`, `TurnIn(sealed: int, favor: int, money: int)`, `Pouch(item: int, money: int)`, `Writ(writ: int, pouch: int, rep: int)`, `ReceiptBuy(qty: int, favor: int, reaction: int | None)`, `ReceiptUse()`, `Container(rep: int, diplomat: bool)`, `Mixed(reason: str)`, `Other()`; and `classify(rec: dict, ids: Ids) -> event` where `Ids` (frozen dataclass) holds `crates, sealed, pouches, writs: frozenset[int]`, `crate_options: dict[int, frozenset[tuple[int, int]]]` (crate → its `(item, qty)` options), `writ_items: dict[int, tuple[int, int]]` (writ → requested item, qty), `writ_quests: dict[int, int]` (quest ID → writ, from `Writs[w].quest`), `receipt, container, container_quest: int`, `faction_ids: dict[str, int]`. `changes.py` imports nothing from `checks.m1` (m1 imports `classify`).
+- Produces, in `gendata.checks.m1`: `CONTAINER_QUEST = 93862` (`[U]`, docs/research/favor-system.md receipt section; say so in a comment) and `ids(ctx) -> Ids`, built from `ctx.tables` (`Crates`, `Writs` with their `item`, `qty` and `quest`, `Rewards` pouchItem values) and the Task 5 constants, with `faction_ids = FACTION_IDS`. It does not read `ctx.char()`.
 
-`classify` rules, on `data.items` (deltas; keys as `int`), `money`, `favor`, own-faction `rep`, `merchant`, `diplomat`:
+`classify` reads `rec["data"]` (str keys): `items` (deltas; keys turned into `int`), `money` and `favor` (missing → 0), `rep` and `standing` (missing → `{}`), `quests` (`as_list`), `merchant`, `diplomat`. Own faction: `own = ids.faction_ids.get(rec.get("faction"))`; `rep = data["rep"].get(str(own), 0)` and `reaction = data["standing"].get(str(own))` when `own` is set, else rep 0 and reaction `None`. "Watched item" means any item in `items`.
 
 | Event | Exactly |
 |---|---|
-| `Fill` | one crate −1, one sealed +1, nothing else; money 0, favor 0 |
+| `Fill` | one crate −1, one sealed +1, and at most one other item, at exactly −qty of one of that crate's options (a bundle item that is also watched, for example a writ's requested item); money 0, favor 0 |
 | `TurnIn` | one sealed −1, nothing else; favor > 0; not `merchant` |
 | `Pouch` | one pouch −1, nothing else; money > 0; favor 0 |
-| `Writ` | one writ −1, one pouch +1, and at most the writ's requested item −qty; rep > 0 |
-| `ReceiptBuy` | receipt +k (k ≥ 1), nothing else; favor < 0; `merchant`; `reaction` = `standing[own faction]` |
+| `Writ` | (a) `quests` holds exactly one quest `q` in `writ_quests` (`w = writ_quests[q]`); exactly one pouch +1; rep > 0; favor 0; no other item changed except writ `w` at −1 and `writ_items[w]`'s item at exactly −qty. Another writ ID changed → `Mixed(f"writ {id} does not match quest {q}")`. (b) Fallback for a missed `QUEST_TURNED_IN` (`quests` empty): one writ −1, one pouch +1, at most that writ's requested item at −qty, rep > 0. Event `Writ(w, pouch, rep)` |
+| `ReceiptBuy` | receipt +k (k ≥ 1), nothing else; favor < 0; `merchant`; `reaction` as above |
 | `ReceiptUse` | receipt −1, one crate −1, container +1, nothing else |
-| `Container` | container −1, nothing else; rep > 0 |
-| `Mixed` | anything else that touches a sealed crate, pouch, receipt or container (reason names the items) |
-| `Other` | everything else |
+| `Container` | container −1, nothing else, rep > 0; or no item changed, `container_quest` in `quests`, rep > 0, favor 0 |
+| `Mixed` | anything else that touches a sealed crate, pouch, receipt or container; the reason names each touched item with its delta, and `<n> at once: space them at least 3 seconds apart` when one sealed or pouch ID moved by 2 or more |
+| `Other` | everything else (a window whose only change is one writ −1 is the quest being accepted) |
 
-Judges (all from `ctx.of("change")`, classified in time order; `<b>` = `ctx.build`):
+Judges (all from `ctx.of("change")`, classified in time order; `<b>` = `ctx.build`). Windows nothing measures are explained in a note on one row, one line per window: `<t>: <Mixed.reason, verbatim, when Mixed>; items <id>:<delta>, ...; quests <q>, ...`: a `Mixed` window that adds a pouch → 9a-a `unattributed`; one that removes a pouch → 9.11 `unattributed`; one that touches a sealed crate → 9.7 `unattributed`; one that touches the receipt or the container → 9a-b `unattributed`; an `Other` window with favor > 0, not `merchant` and no LABEL change → 9.7 note only (status unchanged). Other `Other` windows (rep only, any LABEL window) are not reported.
 
 - **Sealed → group** learning: each `Fill` maps `sealed` to `(Crates[crate].tier, Crates[crate].quality)`. Two different groups for one sealed ID → every crate row is `needs you`.
-- **9.7**: `TurnIn`s whose sealed ID has no learned group → counted as `unattributed` (note `sealed <id> was never seen being filled`; a sealed ID in 248775–248779 or not learned also goes to `findings` with its Favor). Per group, the Favor samples: a value `v` seen at least twice where every other sample is `v` or `2*v` is the base; one sample, or samples that are neither equal nor double → no edit (one sample: note `1 turn-in, need 2`; otherwise `needs you` with the samples). With a base `v`, for every `Crates` entry of that group: `Crates[id].favor == v` → `confirm(ctx, f"Crates.{id}.favor", f"measured in game {b}: {n} turn-ins of sealed {s} agree ({v} Favor)")`, else `correct(... v, same reason)`. **Silver**: ratios `money / v` from turn-ins whose Favor equals their group's base, kept only when integral; two or more equal ratios `r` → `confirm`/`correct` on the hand path that holds copper per Favor; unequal ratios → `needs you`.
-- **9a-a**: each `Writ` maps `Writs[writ].tier` → `pouch`. One tier with two pouch IDs → `needs you`. Otherwise per tier: equal to the hand `pouchItem` → `confirm(ctx, f"Rewards.{tier}.pouchItem", ...)`, else `correct(...)`.
-- **9.11**: a `Pouch` item maps to a tier through a `Writ` observation, or through hand data when `ctx.label(f"Rewards.{tier}.pouchItem") == "C"`; otherwise `unattributed`. Per tier with at least two openings: all equal → `v`, confidence `C`, reason `measured in game {b}: {n} openings, all {v}`; else `v = round(mean)`, confidence `L`, reason `measured in game {b}: mean of {n} openings, range {lo}-{hi}`. `C` and equal to the current pouch value → `confirm`; otherwise `correct(ctx, <pouch value path>, v, reason, confidence)`. One opening → note only. (The pouch value's data path is whatever `Data/Rewards.lua` names it; check before writing it.)
-- **9a-b**: `ReceiptBuy`: `favor % qty == 0`, cost = `-favor // qty` → the receipt's Favor cost path (`confirm`/`correct`) and `confirm` on the receipt item path; evidence `bought at <REACTIONS[reaction]>`. `Container` with `diplomat == false` → rep → the receipt's rep path; with `diplomat == true` → `unattributed` (`Diplomat adds an unknown bonus`). `minStanding` is never edited: `carried` `M1 follow-up: receipt minStanding (buying above Friendly cannot prove the minimum)`.
-- **9.3**: `invoice` records with `invoiceType == "seller"`. Each is matched to the latest earlier `listing` with `name == itemName` and the same price: `buyout == unitPrice * count` (commodity) or `buyout == listing.buyout` (item). No match, or matches at two different maps → `unattributed`. The house: the listing's map is an `ahZones` key → Neutral; else the character's faction. Rate check: `abs(consignment - buyout * cut) < 1` with the current `fees.<House>.cut` → `confirm(ctx, f"Fees.{house}.cut", ...)`; otherwise, when `buyout >= 1000`, `correct(ctx, f"Fees.{house}.cut", round(consignment / buyout, 4), ...)`, and below 1000 copper → `unattributed` (`sell for 10s or more`). A Neutral sale whose rate also matches the faction cut → `needs you` (`not a neutral house?`). A Neutral sale that confirms or sets the Neutral cut, with the Neutral cut different from the faction cut, also gives `confirm(ctx, f"AHZones.{map}.house", ...)`. `carried`: `M1 follow-up: <other faction> AH cut (one character)`.
+- **9.7**: `TurnIn`s whose sealed ID has no learned group → `unattributed` (note `sealed <id> was never seen being filled`; a sealed ID in 248775–248779 or not learned also goes to `findings` with its Favor). Per group, the Favor samples, in three exclusive cases: (a) a value `v` seen at least twice where every other sample is `v` or `2*v` is the base (group `pass`, edits below); (b) otherwise, when every sample is `m` or `2*m` with `m` the smallest sample (one sample; or 15 and 30; or 15, 30 and 30) → group `open`, note `<n> turn-ins (<samples, comma-separated, in time order>): need 2 that agree` (`1 turn-in (15): need 2 that agree` for one), no edit; (c) otherwise (samples neither equal nor double) → group `needs you`, note `turn-ins disagree (<samples>); check in game, then edit Data/Overrides.lua ["Crates.<id>.favor"] value` (`<id>` the group's crates, `/`-joined), no edit. With a base `v`, for every `Crates` entry of that group: `Measured(f"Crates.{id}.favor", v, f"measured in game {b}: {n} turn-ins of sealed {s} agree ({v} Favor)")`. **Silver**: ratios from turn-ins whose Favor equals their group's base and with `money > 0` and `money % v == 0`, as `r = money // v` (an int; a turn-in with money 0 gives no ratio); two or more equal ratios `r` → `Measured("Rewards.silver.perFavor", r, f"measured in game {b}: {n} turn-ins at {r} copper per Favor")`; unequal ratios → `needs you` (`edit tools/hand_data.json rewards.silver.perFavor`). Row status: `combine` of the group results.
+- **9a-a**: each `Writ` maps `Writs[writ].tier` → `pouch`. One tier with two pouch IDs → `needs you` (`edit tools/hand_data.json rewards.<tier>.pouchItem`), no edit for that tier. Otherwise per tier: `Measured(f"Rewards.{tier}.pouchItem", pouch, f"measured in game {b}: writ {writ} gave pouch {pouch}")`.
+- **9.11**: a `Pouch` item maps to a tier through a `Writ` observation, or through hand data when `ctx.label(f"Rewards.{tier}.pouchItem") == "C"`; otherwise `unattributed`. The pouch value's data path is `Rewards.<tier>.pouchCopper` (a Waylay field of `Data/Rewards.lua`, not a hand path). Per tier with at least two openings: all equal → `v`, confidence `C`, reason `measured in game {b}: {n} openings, all {v}`; else `v = round(mean)`, confidence `L`, reason `measured in game {b}: mean of {n} openings, range {lo}-{hi}`; `Measured(f"Rewards.{tier}.pouchCopper", v, reason, confidence)`. One opening → note only.
+- **9a-b**: `ReceiptBuy`: `favor % qty == 0`, cost = `-favor // qty` → `Measured("Rewards.receipt.favor", cost, ...)` and `Measured("Rewards.receipt.item", RECEIPT, ...)`; evidence `bought at <REACTIONS[reaction]>`; two different costs → `needs you`, no edit, note `receipt costs disagree (<costs>); check in game, then edit Data/Overrides.lua ["Rewards.receipt.favor"] value`. `Container` with `diplomat == false` → `Measured("Rewards.receipt.rep", rep, ...)` (two different values → `needs you`, no edit, note `receipt rep disagrees (<values>); check in game, then edit Data/Overrides.lua ["Rewards.receipt.rep"] value`); with `diplomat == true` → `unattributed` (`Diplomat adds an unknown bonus`). `minStanding` is never measured: `carried` `M1 follow-up: receipt minStanding (buying above Friendly cannot prove the minimum)`.
+- **9.3** (records `ctx.of("invoice")` with `invoiceType == "seller"` and `ctx.of("listing")`; foreign-build ones are only reported):
+  1. **Match**: each invoice to the latest earlier `listing` with `name == itemName` and the same price: `buyout == unitPrice * count` (commodity; `count` missing → 1) or `buyout == listing.buyout` (item). No match, matches at two different maps, or an invoice whose `faction` differs from its listing's → that sale is `unattributed`. Evidence per sale: `sold <itemName> for <buyout>, cut <consignment>, sender <sender or "?">, at map <map> / <subZone>`.
+  2. **House**: Neutral when `is_neutral(ctx, listing.map, listing.subZone)` (Task 5; `listing.map` may be nil: then only the subzone tests apply); otherwise the listing record's `faction`. The invoice's `sender` is printed in the evidence only and is not used to judge (this client's sender texts for faction and neutral houses are not verified; the first real run shows them).
+  3. A sale *matches* rate `x` when `abs(consignment - buyout * x) < 1`. A sale is *large* when `buyout >= 1000`, else *small*. The *whole-percent rate* of a large sale is `r = round(consignment / buyout, 2)` when it matches `r`; otherwise the sale is `needs you`, note `cut not a whole percent: consignment <c> of buyout <b>; check in game, then edit tools/hand_data.json fees.<House>.cut` (`<House>` the sale's house: `F` or `Neutral`), no edit. Never write `round(consignment / buyout, 4)`. A large sale is never compared with a current cut: a sale that matches a whole-percent cut always has that cut as its whole-percent rate. Rates, notes and edits below depend only on the records, except where a step names a current cut; each such step is stable because ingest writes a cut only as a rate these same records give.
+  4. **Pass 1, faction sales** (every faction-house sale, whatever its time), per faction `F`; it gives each faction's *candidate* `R_f`, which step 6 may still drop:
+     - The large sales of `F` with a whole-percent rate must all have one rate `R_f`. Two or more rates → each of them `needs you`, note `<F> AH sales disagree (<rates>); check in game, then edit tools/hand_data.json fees.<F>.cut`, no `R_f`, no edit for `F`.
+     - No large rated sale of `F` (and no disagreement): `R_f` is `current(ctx, f"Fees.{F}.cut")` when at least one small sale of `F` matches it; else none.
+     - Each small sale of `F`: matches `R_f` → rated `R_f`; else (or no `R_f`) → `unattributed`, note `sell for 10s or more`. A small sale never sets a rate other than the current cut.
+  5. **Pass 2, neutral sales** (each against the candidate `R_f` of its listing's faction, from step 4, before step 6):
+     - no `R_f` → `unattributed`, note `sell one item at the <F> AH too: a neutral house is only told apart from a measured faction cut`, no edit;
+     - matches `R_f` → `needs you`, note `sale at map <m> / <subZone> took the <F> cut <R_f>: not a neutral house?; check in game, then edit tools/hand_data.json ahZones`, no edit;
+     - otherwise rated as in pass 1: the large ones by their whole-percent rate, which must all be one rate `R_n` (two or more → each `needs you`, note `neutral AH sales disagree (<rates>); check in game, then edit tools/hand_data.json fees.Neutral.cut`, no `R_n`); with no large rated neutral sale, `R_n` is `current(ctx, "Fees.Neutral.cut")` when a small neutral sale matches it; a small sale matching `R_n` is rated, any other small sale is `unattributed` (`sell for 10s or more`).
+     A kept `R_n` → `Measured("Fees.Neutral.cut", R_n, f"measured in game {b}: {n} sales at neutral houses")`, and one house edit per map: for each rated neutral sale whose `listing.map` is set and whose map is *settled*, `Measured(f"AHZones.{map}.house", "Neutral", f"measured in game {b}: sale at map {map} took {R_n}, the {F} AH took {R_f}")`. A map is settled, from the records and `NEUTRAL_AH` only, when either (a) the first `NEUTRAL_AH` row `(row map, row subzone)` with `listing.map == row map`, `listing.map ==` that row's final key, or `listing.subZone == row subzone` has a *final key* equal to `listing.map`: the final key is the map of the single tuple of `ah_groups(ctx, row map, row subzone)`, the row map when there is no tuple, and none when there are two or more; when the final key is the row map, `ahZones` must also have an entry under `str(row map)` (ingest removes that entry only by a rekey, and then the final key is another map). The final key is the key row 5 keeps or rekeys to in the same run: Task 8 applies 5a–5c before 9.3, and the Editor reads 9.3's `cur` through row 5's staged `HandValue`s, so the house edit after a same-run rekey is a confirmation, not a correction. Or (b) `listing.subZone` is no `NEUTRAL_AH` subzone, `listing.map` is no `NEUTRAL_AH` map and `str(listing.map)` is an `ahZones` key (the only keys ingest adds are final keys, whose sales (a) already settles, so (b) gives the same answer before and after a rekey; for example a listing at map 1435 with `subZone` nil and an `ah` record at 1435 / `Booty Bay` is settled by (a) through row 5a's final key 1435 on both runs). A rated neutral sale with no house edit adds the note `no house edit for the sale at map <map> / <subZone>: its AH location is not settled (rows 5a-5c); check in game, then edit tools/hand_data.json ahZones`.
+  6. **Neutral check, per faction `F`** (after step 5, because it needs this run's `R_n`): `N` is the `R_n` step 5 keeps, or `current(ctx, "Fees.Neutral.cut")` when step 5 keeps none. A candidate `R_f` equal to `N` → every rated sale of `F` is `needs you`, note `sales at the <F> AH show the Neutral cut <R_f>: an unknown neutral house?; check in game, then edit tools/hand_data.json ahZones`, `R_f` is dropped, no edit for `F`. A kept `R_f`: `Measured(f"Fees.{F}.cut", R_f, f"measured in game {b}: {n} sales at the {F} AH")`, `n` the rated sales of `F`. A rated neutral sale listed by `F` never took `R_f` (step 5 makes it `needs you`), so a kept `R_n` never equals the `R_f` of a faction whose neutral sales gave it, and the `R_f` in a house edit's reason is always kept. Stable for every faction: `N` comes from the records (a kept `R_n` is a rate the records give, or the current Neutral cut when only small neutral sales give it), and ingest writes the Neutral cut only as that kept `R_n`; with no kept `R_n` it writes no Neutral cut. So a second run over the same records gets the same `N`, drops the same candidate `R_f`s and keeps the same ones, whichever faction gave the neutral sales (for example Horde sales at 0.10, Horde-listed neutral sales at 0.12 and Alliance sales at 0.12: `N` is 0.12 on both runs, so the Alliance `R_f` is dropped on both).
+  7. Status: `combine` of the sale results (a matched, rated sale is `pass`); no seller invoice → `open`. `carried`: `M1 follow-up: <other faction> AH cut (one character)` for each faction `F` seen in matched sales.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -623,35 +932,59 @@ def ch(items=None, **kw):
 
 def test_classify_each_kind(ingest_env):
     ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
-    assert classify({"data": ch({"248690": -1, "248767": 1})}, ids) == Fill(248690, 248767)
-    assert classify({"data": ch({"248767": -1}, favor=15, money=750)}, ids) == TurnIn(248767, 15, 750)
-    assert classify({"data": ch({"284585": -1}, money=7400)}, ids) == Pouch(284585, 7400)
-    assert classify({"data": ch({"262902": 1}, favor=-15, merchant=True, standing={"2587": 5})}, ids) == ReceiptBuy(1, -15, 5)
-    assert classify({"data": ch({"262917": -1}, rep={"2587": 50})}, ids) == Container(50, False)
-    assert isinstance(classify({"data": ch({"248767": -1, "2840": 3}, favor=15)}, ids), Mixed)
+    H = lambda data: {"faction": "Horde", "data": data}
+    assert classify(H(ch({"248690": -1, "248767": 1})), ids) == Fill(248690, 248767)
+    assert classify(H(ch({"248690": -1, "248767": 1, "3357": -20})), ids) == Fill(248690, 248767)   # 3357 x20 is a 248690 option
+    assert classify(H(ch({"248767": -1}, favor=15, money=750)), ids) == TurnIn(248767, 15, 750)
+    assert classify(H(ch({"284585": -1}, money=7400)), ids) == Pouch(284585, 7400)
+    assert classify(H(ch({"262902": 1}, favor=-15, merchant=True, standing={"2587": 5})), ids) == ReceiptBuy(1, -15, 5)
+    assert classify(H(ch({"262917": -1}, rep={"2587": 50})), ids) == Container(50, False)
+    assert classify(H(ch(rep={"2587": 50}, quests=[93862])), ids) == Container(50, False)
+    assert isinstance(classify(H(ch({"248767": -1, "2840": 3}, favor=15)), ids), Mixed)
+
+def test_classify_writ_by_its_turned_in_quest(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    H = lambda data: {"faction": "Horde", "data": data}
+    # fixture writ 264089: Expert, requests 10498 x1, quest 94289
+    assert classify(H(ch({"284585": 1, "10498": -1}, rep={"2587": 125}, quests=[94289])), ids) == Writ(264089, 284585, 125)
+    assert isinstance(classify(H(ch({"284585": 1, "10498": -1}, rep={"2587": 125})), ids), Mixed)
+    assert classify(H(ch({"264089": -1})), ids) == Other()
 ```
 
-Add these, each built from `record("change", ch(...))` records and the fixture's real values:
-- `test_two_agreeing_turnins_confirm_the_group`: a fill 248690 → 248767 and two turn-ins of the group's Favor → `confirm` on `Crates.248690.favor`.
-- `test_doubled_turnin_is_not_applied`: samples `v` and `2v` only → no edit, the note names both.
-- `test_doubled_with_two_base_samples_confirms`: `v`, `v`, `2v` → base `v` confirmed.
-- `test_disagreeing_turnins_need_you`: `v` and `v + 5` → `needs you`, no edit.
+Add these, each built from `record("change", ch(...), t=..., n=...)` records (faction Horde by default) and the fixture's real values (fixture Crates: 248682 Apprentice common favor 5, 248690 Expert common favor 15, 248697 Artisan common favor 20; Rewards: Expert pouchItem 284585, pouchCopper 7509, receipt favor 15 / rep 50, silver perFavor 50; Fees 0.05 / 0.05 / 0.15; ahZones 1434 Booty Bay, 1446 Gadgetzan, 1452 Everlook). In every case assert the `Measured` edits as `{(e.path, e.value)}` and the status the judge returns (never `differs`):
+- `test_two_agreeing_turnins_measure_the_group`: a fill 248690 → 248767 and two turn-ins of 248767 at 15 Favor → `pass`, edits `{("Crates.248690.favor", 15)}`.
+- `test_doubled_turnin_is_not_applied`: samples 15 and 30 only → `open`, no edit, the note is `2 turn-ins (15, 30): need 2 that agree`.
+- `test_doubled_with_two_base_samples_measures`: 15, 15, 30 → `{("Crates.248690.favor", 15)}`.
+- `test_disagreeing_turnins_need_you`: 15 and 20 → `needs you`, no edit.
 - `test_turnin_without_fill_is_unattributed`.
-- `test_pouch_values_mean_with_L`: a writ maps a tier to 284585; openings 7400 and 7600 → value 7500, confidence `L`, reason holds `range 7400-7600`.
+- `test_silver_ratio_from_base_turnins`: the two 15-Favor turn-ins each with money 750 → also `("Rewards.silver.perFavor", 50)`.
+- `test_pouch_ids_measured_and_conflict`: a writ window (quest 94289) with pouch 284585 → `{("Rewards.Expert.pouchItem", 284585)}`; a second window for quest 94289 with pouch 284586 → `needs you`, no edit.
+- `test_pouch_values_mean_with_L`: the writ maps Expert to 284585; openings 7400 and 7600 → `Measured("Rewards.Expert.pouchCopper", 7500, <reason holding "range 7400-7600">, "L")`.
+- `test_pouch_values_equal_are_C`: openings 7509 and 7509 → confidence `C`, value 7509.
 - `test_pouch_without_tier_mapping_is_unattributed`.
-- `test_receipt_cost_and_rep`: buy 1 for 15 Favor, container +50 rep without Diplomat → confirm/correct of cost, item and rep; `carried` names minStanding.
+- `test_two_pouches_at_once_are_unattributed_with_reason`: a change `{"284585": -2}` with money 15000 → 9.11 `unattributed`, its note contains `2 at once: space them at least 3 seconds apart`.
+- `test_receipt_cost_and_rep`: buy 1 for 15 Favor at a merchant, then container −1 with +50 rep, no Diplomat → `{("Rewards.receipt.favor", 15), ("Rewards.receipt.item", 262902), ("Rewards.receipt.rep", 50)}`; `carried` names minStanding.
 - `test_receipt_rep_with_diplomat_is_unattributed`.
-- `test_horde_cut_confirmed_by_a_matched_sale`: listing unitPrice 10000 qty 1 at a non-neutral map, seller invoice buyout 10000 with the faction cut's consignment → `confirm` on `Fees.Horde.cut`.
-- `test_neutral_sale_confirms_cut_and_house`: listing at map 1434, consignment matching the Neutral cut → edits for `Fees.Neutral.cut` and `AHZones.1434.house`.
+- `test_horde_cut_measured_by_a_matched_sale`: listing `{item: 2840, name: "Copper Bar", qty: 1, unitPrice: 10000, map: 1454, subZone: "Orgrimmar"}`, seller invoice `{itemName: "Copper Bar", buyout: 10000, consignment: 500, count: 1}` → `{("Fees.Horde.cut", 0.05)}`.
+- `test_neutral_sale_measures_cut_and_house`: that faction sale plus a listing at map 1434 / Booty Bay sold for 10000 with consignment 1500 → `{("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15), ("AHZones.1434.house", "Neutral")}`.
+- `test_neutral_sale_without_faction_sale_edits_nothing`: the map-1434 sale at 0.10 alone → `unattributed`, no edits.
+- `test_neutral_rate_equal_to_measured_faction_rate_needs_you`: a faction sale at 0.10 (consignment 1000 of 10000) and a map-1434 sale at 0.10 → `needs you`; no `Fees.Neutral.cut` or `AHZones` edit (the hand faction cut is 0.05).
+- `test_neutral_sale_matched_by_subzone_is_not_a_faction_sale`: the faction sale at 0.05 plus a listing at map 1435 / "Booty Bay" with a 15% consignment, and no `ah` record → `{("Fees.Horde.cut", 0.05), ("Fees.Neutral.cut", 0.15)}`, no `AHZones` edit (row 5a's final key is 1434, not 1435), the note holds `its AH location is not settled`.
+- `test_neutral_sale_after_a_rekey_measures_the_new_house`: the same records plus `record("ah", {"map": 1435, "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})` → the edits also hold `("AHZones.1435.house", "Neutral")`; judging the same records again on hand data rekeyed to 1435 (as in Task 5 `test_ah_rekey_on_already_rekeyed_data_stages_nothing`) gives the same status, note and edits.
+- `test_faction_sale_at_neutral_rate_needs_you`: only a sale at map 1454 / "Orgrimmar" with a 15% consignment → `needs you`, no edits.
+- `test_other_factions_rate_equal_to_this_runs_neutral_rate_needs_you`: three large sales, each buyout 10000, built like `test_horde_cut_measured_by_a_matched_sale` (listing plus seller invoice, distinct item names): a Horde sale of `Copper Bar` at map 1454 / "Orgrimmar" with consignment 1000, a Horde-listed sale of `Linen Cloth` at map 1434 / "Booty Bay" with consignment 1200, and an Alliance sale of `Tin Bar` (listing and invoice with `faction="Alliance"`) at map 1453 / "Stormwind City" with consignment 1200 → `needs you`, edits `{("Fees.Horde.cut", 0.1), ("Fees.Neutral.cut", 0.12), ("AHZones.1434.house", "Neutral")}` (no `Fees.Alliance.cut`), the note holds `sales at the Alliance AH show the Neutral cut 0.12`. Then set `fees.Neutral.cut` to 0.12 in `ingest_env.hand` (`json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`) and judge the same records again: the same status, note and edits.
+- `test_cut_correction_rounds_to_whole_percent`: a faction sale with buyout 1019 and consignment 101 → `("Fees.Horde.cut", 0.1)`, not 0.0991.
 - `test_unmatched_invoice_is_unattributed`.
-- `test_small_sale_is_not_used_for_a_new_rate`: buyout 500 with a rate that does not match → `unattributed`, no edit.
+- `test_small_sale_is_not_used_for_a_new_rate`: buyout 500 with consignment 50 (matches neither 0.05 nor 0.15) → `unattributed`, no edit.
+- `test_small_sale_rated_against_the_large_sales_rate`: a faction sale with buyout 10000 and consignment 1000 plus one with buyout 500 and consignment 50 (two listings, `Copper Bar` and `Linen Cloth`, at map 1454 / "Orgrimmar") → `pass`, `{("Fees.Horde.cut", 0.1)}`, no `sell for 10s or more` in the note. Then set `fees.Horde.cut` to 0.1 in `ingest_env.hand` (`json.dumps(doc, indent=2, ensure_ascii=True) + "\n"`) and judge the same records again: the same status, note and edits.
+- `test_faction_sales_that_disagree_need_you`: two large faction sales at 0.05 and 0.10 → `needs you`, no `Fees` edit, the note holds `Horde AH sales disagree` and `edit tools/hand_data.json fees.Horde.cut`.
 
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `py -m pytest tools/tests/test_ingest_changes.py tools/tests/test_checks_m1_measured.py -q`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `changes.py` and the five judges**
+- [ ] **Step 3: Implement `changes.py`, `m1.ids` and the five judges**
 
 - [ ] **Step 4: Run them to see them pass**
 
@@ -681,20 +1014,32 @@ git commit -m "feat(tools): attribute turn-ins, pouches, receipts and sales; jud
     - `header`: for every line starting with a key (a header prefix such as `"- Client build (record from step 2):"`), the rest of the line becomes `" " + value`.
     - `blocks`: the lines strictly between `<!-- devwatch:<name> -->` and `<!-- /devwatch:<name> -->` are replaced by the given lines. A missing marker is a `GenError` naming it.
     - The text's line endings are kept: CRLF in, CRLF out.
-  - `write_if_changed(path: Path, text: str) -> bool`: writes bytes exactly (no newline translation) only when they differ.
+  - `write_if_changed(path: Path, text: str) -> bool`: writes `text.encode("utf-8")` exactly (no newline translation) only when the bytes differ.
 
-The m1.md rewrite (done in this task, by hand, in the repo):
+The m1.md rewrite (done in this task, by hand, in the repo; line numbers are today's `docs/checklists/m1.md`):
 
-- Replace the prose from "Result cells start as `not yet`" through the end of "How to fill `seen`" with a section **How to run** (on the gaming PC):
+- Replace the prose from "Result cells start as `not yet`" (line 19) through the end of "How to fill `seen`" (line 81) with a section **How to run** (on the gaming PC):
   1. One-time setup: install git and Python 3.13; `git clone` the repo; `git checkout feature/m1-data`; `py tools\gen_data.py fetch`; `tools\devwatch.ps1 -Install -Game "<Forever client>"`.
   2. Each session: start `tools\devwatch.ps1`, log in, `/fnd` opens the panel; do a row's in-game part and press its button if it has one; `/reload` after each chunk of play; read the watcher's report.
-  3. `ingest` writes the edits, Result cells, evidence and lists of this file itself; a `needs you` line in the report says what to do by hand.
+  3. `ingest` writes the edits, Result cells, evidence and lists of this file itself; a `needs you` line in the report says what to do by hand. To undo an edit `ingest` made, revert it in the working copy and delete its entry (the data path, or `hand:<section>.<key>`) from `tools\.cache\devwatch\applied.json`; otherwise the next run keeps reporting it as done.
   4. At the end: review `git diff`, run the full check, commit and push from the gaming PC.
 - Keep the Legend, all tables, "Findings" and "Carried-over §7 items".
-- Per section, replace the manual edit procedures ("Outcome edit for step 4", "Step 5 (a to c) edits", "Step 6 edits", "Action for step 7", "If step 8 differs", "Where a confirmed value goes") with one line: `` `ingest` applies the edit (rules: `tools/gendata/checks/m1.py`). ``
-- Reword each row's Step cell to the in-game action and panel button from Task 5's table (keep Expected). Row 6: "on this character's faction"; row 9a-c: "Not possible on this character (it has already turned in a crate); carried over."
-- Replace each "Pasted ... (paste here)" block with markers `<!-- devwatch:evidence-A -->` … `<!-- /devwatch:evidence-A -->` (sections A to E; one pair each).
+- Per section, replace the manual edit procedures ("Outcome edit for step 4" with its bullets and the "Either way, rebuild..." line, lines 105–115; "Step 5 (a to c) edits", lines 145–154; "Step 6 edits", lines 156–158; "Action for step 7", lines 177–188; "If step 8 differs", lines 190–192; "Where a confirmed value goes", lines 216–219) with one line: `` `ingest` applies the edit (rules: `tools/gendata/checks/m1.py`). ``
+- Reword each row's Step cell to that row's `text` in `m1.ROWS` (`tools/gendata/checks/m1.py`, written in Task 5), followed by its panel button where it has one (`Run`, `Read`, or the answer buttons by their choice labels). Keep the spacing instructions in those texts ("one at a time, at least 3 seconds apart" for 9.7, 9.11 and 9a-a; "at least 3 seconds between steps" for 9a-b). Row 6: "on this character's faction"; row 9a-c: "Not possible on this character (it has already turned in a crate); carried over."
+- In each Expected cell, keep only the expected/shipped values, their keys and their confidence labels. Delete every edit instruction and every pointer to prose this task removes ("below", "at the top", "How to fill `seen`", "as in row 9a-b"). The changed Expected cells, exactly:
+  - 4: "Either only 11370 fills the bundle, or 11099 does as well (`Crates.248697.options` today lists 11370 only, confidence L)."
+  - 7: today's text with its last sentence "See the actions below for a difference." deleted.
+  - 9.3: "Faction houses 5%, Neutral 15% (`Fees.<House>.cut`, confidence U). The deposit is not an M1 input (step 10)."
+  - 9.7: "Shipped `Crates.<id>.favor`: 15 (248690-248694, L), 20 (248695-248699, U), 30 (248708-248710, L), 40 (248711-248713, U). Silver: `rewards.silver.perFavor` 50 (L)."
+  - 9.11: "Shipped `Rewards.<tier>.pouchCopper`: Journeyman 3486 (L), Expert 7509 (L), Artisan 15047 (U; override `Rewards.Artisan.pouchCopper`)."
+  - 9a-a: "`Rewards.Journeyman.pouchItem` 284584, `Expert` 284585, `Artisan` 284586 (confidence U)."
+  - 9a-b: "Costs 15 Favor (`Rewards.receipt.favor`) at Friendly (`minStanding`) and gives +50 rep (`Rewards.receipt.rep`); all L."
+  - 9a-c: "+2000 rep (`Rewards.firstCrate.rep`) and +50 Favor (`Rewards.firstCrate.favor`); both L."
+  - 9a-d: today's text up to and including "...it does not upgrade them to C." (the "Confirmed by name and unchanged: ..." and "A different ID: ..." sentences deleted).
+  All other Expected cells stay as they are (row 10's "Every cell is ... `verify: ok`." included).
+- Evidence markers: replace each "Pasted ... (paste here)" block (with its intro line) in sections B (lines 117–121), C (lines 160–165) and E (lines 221–225) by a line `Evidence (written by ingest):` and the marker pair `<!-- devwatch:evidence-B -->` / `<!-- /devwatch:evidence-B -->` (C and E alike). Sections A and D have no paste block: add the same line and an `evidence-A` pair after the row 1–2 table, and an `evidence-D` pair after the row 7–8 table (where "Action for step 7" was). Section F gets none.
 - Under "Findings", replace the "Data changes made in this run" and "Recipe differences" lines with `<!-- devwatch:findings -->` / `<!-- /devwatch:findings -->`; keep the P03 and M3 notes. Under "Carried-over", replace `(add after the run)` with `<!-- devwatch:carried -->` / `<!-- /devwatch:carried -->`.
+- After the rewrite the strings `How to fill \`seen\``, `(paste here)` and `seen = {` appear nowhere in m1.md.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -720,9 +1065,10 @@ def test_real_checklist_has_every_marker_and_row():
     text = (REPO / "docs/checklists/m1.md").read_text(encoding="utf-8")
     for name in ("evidence-A", "evidence-B", "evidence-C", "evidence-D", "evidence-E", "findings", "carried"):
         assert f"<!-- devwatch:{name} -->" in text and f"<!-- /devwatch:{name} -->" in text
+    assert "devwatch:evidence-F" not in text
     for row in m1.ROWS:
         assert re.search(rf"^\| {re.escape(row.id)} \|", text, re.M), row.id
-    assert "How to fill `seen`" not in text and "(paste here)" not in text
+    assert "How to fill `seen`" not in text and "(paste here)" not in text and "seen = {" not in text
 ```
 
 - [ ] **Step 2: Run them to see them fail**
@@ -749,35 +1095,24 @@ git commit -m "docs: m1 checklist run by the watcher; markdown updates for inges
 ### Task 8: `gen_data.py ingest`, the report and `Checklist.lua`
 
 **Files:**
-- Create: `tools/gendata/ingest/checklist_lua.py`, `tools/gendata/ingest/run.py`, `tools/tests/test_ingest_run.py`
+- Create: `tools/gendata/ingest/checklist_lua.py`, `tools/gendata/ingest/run.py`, `tools/tests/test_ingest_run.py`, `tests/fixtures/dev/Checklist.lua` (golden file)
 - Modify: `tools/gendata/cli.py` (subcommand `ingest`), `tools/tests/conftest.py` (`ingest_env` returns a real `IngestPaths`)
 
 **Interfaces:**
 - Consumes: Tasks 2–7, `build.build`, `build.write_files`, `build.verify`.
 - Produces:
-  - `checklist_lua.render(milestone: str, rows: list[Row], verdicts: dict[str, Verdict], watch: dict, data_build: str) -> str`:
-
-    ```
-    -- GENERATED by tools/gen_data.py ingest. Do not edit.
-    local _, ns = ...
-    ns.Checklist = {
-      milestone = "m1",
-      dataBuild = "1.60.1.71139",
-      watch = <lua_inline(watch)>,
-      rows = {
-        <one line per row: lua_inline({"id", "label", "text", "action", "args"?, "questions"?, "reads"?, "status", "note"})>,
-      },
-    }
-    ```
-    `questions` = `[{"subject", "label", "choices": [{"key", "label"}]}]`; `reads` = `[{"kind", "id"}]`. Deterministic; no time.
-  - `run.IngestPaths` (frozen dataclass): `wtf, sources, cache, data, hand, state, checklist_md, checklist_lua: Path`, `verify_hashes: bool = True`; `IngestPaths.defaults(wtf: Path, milestone: str) -> IngestPaths` (from the CLI's existing default paths, `state = REPO/tools/.cache/devwatch`, `checklist_md = REPO/docs/checklists/<milestone>.md`, `checklist_lua = REPO/dev/!ForevernomicsDev/Checklist.lua`).
-  - `run.run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]`: (exit code, report). Steps:
-    1. `collect` → `Archive.merge` → `save`.
-    2. `Context.load`; judge every row; `finish`.
-    3. `Editor.apply` per row (conflicts make that row `needs you`, appended to its note); a `pass`/`differs` verdict with edits becomes `differs` when any of its edits is a correction (by the ledger's `correct` when it was applied earlier), else `pass` (so statuses do not flip between runs).
-    4. `Editor.finish()`; if it changed a file: `build` + `write_files`; then always `verify`.
-    5. Update the checklist md: cells for every row and every `MD_PARENTS` parent (`combine` of its children); header `- Client build (record from step 2):` → `` `<latest session build>` (data `<data build>`) ``, `- Data stamp (`Data/Meta.lua`):` → the stamp after the build, `- Character(s) used:` → `` `<char> (<faction>, <realm>)` ``; blocks: `evidence-<section>` = a fenced block with the evidence of that section's rows (`<row id>: <line>`), `findings` = every applied correction (`- [C] <build> <path>: <old> -> <new> (row <id>)`) and every verdict finding, `carried` = every verdict's `carried` plus one line per row still `open`/`unattributed`/`needs you` (`- M1 follow-up: row <id> <label> (<status>)`), de-duplicated, in row order.
-    6. Write `Checklist.lua` when its text changed.
+  - `checklist_lua.render(milestone: str, rows: list[Row], verdicts: dict[str, Verdict], watch: dict, data_build: str) -> str`: exactly the "`Checklist.lua` schema" in the shared contract section: the header comment, `local _, ns = ...`, `ns.Checklist = {`, then `  milestone = "<m>",`, `  dataBuild = "<build>",`, `  watch = <lua_inline(watch)>,`, `  rows = {`, one line per row `    <lua_inline(row dict)>,` (keys `id, label, text, action, status, note` plus `args` / `questions` / `reads` only for their action kind and only when non-empty; `action` is `Row.action.kind`; `reads` from `Action.reads` as `[{"kind": k, "id": i}]`; `questions` as `[{"subject", "label", "choices": [{"key", "label"}]}]`), `  },`, `}`, LF line endings. Deterministic; no time.
+  - `run.IngestPaths` (frozen dataclass): `wtf, sources, cache, data, hand, state, checklist_md, checklist_lua: Path`, `verify_hashes: bool = True`; `IngestPaths.defaults(wtf: Path, milestone: str) -> IngestPaths` (from `cli.default_paths()` and `cli.REPO`: `state = REPO/tools/.cache/devwatch`, `checklist_md = REPO/docs/checklists/<milestone>.md`, `checklist_lua = REPO/dev/!ForevernomicsDev/Checklist.lua`).
+  - `run.run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]`: (exit code, report). `mod = checks.load(milestone)`. Steps:
+    1. `collect(paths.wtf)` → `Archive.load(paths.state / "evidence.json").merge(...)` → `save()`. The new error records are the newly merged keys whose record has `kind == "error"`.
+    2. `ctx = Context.load(archive.records, paths.data, paths.hand)`; judge every row except `"10"` (row 10's judge is a placeholder).
+    3. `ed = Editor(ctx, paths, paths.state / "applied.json")`. For every judged row in `ROWS` order, `conflicts, any_correct = ed.apply(row.id, verdict.edits)`, whatever the verdict's status (a judge's edits are only the certain ones). Conflicts make the row `needs you`, each appended to its note (`"; "`-joined). Otherwise a `pass` becomes `differs` when `any_correct` is true **or** `ed.ledger` holds any entry with `"row" == row.id` and `"correct": true` (an entry from an earlier run, or one this run just staged), even when this run's edits contributed no correction. `open`, `unattributed`, `needs you` and row 3's report-only `differs` are kept. The ledger, not the current data, keeps a corrected row `differs` on every later run (for example row 5a after a rekey, whose second run stages nothing).
+    4. `changed = ed.finish()`, under `try`: a `GenError` from it (a candidate build that raised, Task 4 `finish` step 3) is reported as `BUILD failed: <message>`; then `changed = ed.written` (the files written before the error, `["tools/hand_data.json"]` or `[]`), no rebuild is tried, each distinct row id in `ed.rolled_back` (Task 4: the rows whose `Overrides.lua` edits were not written and whose ledger entries were removed) becomes `needs you` with `BUILD failed: <message>; run ingest again after fixing the cache` appended to its note (`"; "`-joined), whatever step 3 made it (a `pass` or `differs` there may rest on those unwritten edits, and Findings, built from the pruned ledger, no longer list them), the other rows keep their status, every later step (`mod.finish`, the final verify, the md, `Checklist.lua`, the report) still runs, and the exit code is 3. The next run stages the dropped override edits again (their ledger entries were removed) and, when hand edits were written, also rebuilds because verify reports stale data. Otherwise each `(row, text)` in `ed.dropped` makes that row `needs you` with `text` appended to its note. Then `mod.finish(ctx, verdicts)` (row 10 and the late notes, on the final statuses). Then `pre = build.verify(paths.data, paths.sources, paths.hand)`. Unless `finish` raised, rebuild when `changed` is non-empty or `pre` has a line starting `stale data:`, `stamp mismatch:` or `missing generated file:` (an `edited generated file:` line triggers nothing; the final verify reports it). To rebuild: `res = build.build(sources_file=paths.sources, cache=paths.cache, data_dir=paths.data, hand_file=paths.hand, verify_hashes=paths.verify_hashes)`; no problems → `build.write_files(res, paths.data)` and `BUILD ok (stamp <res.stamp>)`; problems → `BUILD failed: <problem lines>` and no Data file written; a `GenError` from `build.build` → `BUILD failed: <message>`. No rebuild and no `finish` error → `BUILD not needed` (after a `finish` error the BUILD line is its `BUILD failed: <message>`). Then always `verify` and report it. A rebuild failure (from `build.build` or its problems, after `finish` returned) changes no row status: it shows in the BUILD/VERIFY lines and exit code 3, and because verify stays stale the next run rebuilds by itself (never a written edit without a later successful build).
+    5. Update the checklist md. Read it with `text = paths.checklist_md.read_bytes().decode("utf-8")`; `GenError("<path>: starts with a UTF-8 BOM; save it as UTF-8 without BOM")` if `text.startswith("\ufeff")` (the escape, as `sources.read_text` writes it; never a literal U+FEFF in the source). Never `Path.read_text`, text-mode `open()` or `sources.read_text` (all three turn CRLF into LF). Pass `text` unchanged to `markdown.update` and write only with `markdown.write_if_changed(paths.checklist_md, new_text)`.
+       - `cells`: `cell_text(status, ctx.build)` for every row, and for every `MD_PARENTS` parent: `needs you` if any child is; else `differs` if every child is `pass`/`differs` and one is `differs`; else `pass` if every child is `pass`; else `open`.
+       - `header` (a key is left out, so its line stays as it is, when its value is unknown): `- Client build (record from step 2):` → `` `<build of the latest session record>` (data `<ctx.build>`) ``; ``- Data stamp (`Data/Meta.lua`):`` → `` `<stamp>` `` read from `Data/Meta.lua` after step 4 (the stamp on disk); `- Character(s) used:` → every distinct `` `<char> (<faction>, <realm>)` `` of the session records, in order of first appearance, `", "`-joined; with no session record, the one character of `ctx.char()` (Task 3: the latest record that has a `faction`); `ctx.char()` None → the key is left out.
+       - `blocks`: `evidence-A` … `evidence-E` for exactly the letters `("A", "B", "C", "D", "E")`, on every run: a fenced code block (```` ``` ```` lines) holding one `<row id>: <line>` per evidence line of the rows in that section, in row order; an empty fenced block when there is none. A row of any other section with evidence → `GenError("row <id>: section <s> has no evidence block")`; never ask for `evidence-F`. `findings`: first one line per ledger entry (`ed.ledger`) with `"correct": true` whose `row` is a `ROWS` id, in `ROWS` order then key order, `- [<confidence>] <build> <key>: <old> -> <new> (row <row>)` (values as `json.dumps(v, sort_keys=True, ensure_ascii=True)`, a `null` old as `absent`, a DELETE entry's new as `removed`); then every verdict's `findings` as `- <text>`, in row order. Never built from this run's staged edits, so it is byte-identical on a second run. `carried`: every verdict's `carried` as `- <text>`, then `- M1 follow-up: row <id> <label> (<status>)` for each row still `open`/`unattributed`/`needs you`, in row order. Each block is de-duplicated.
+    6. Write `Checklist.lua` (`checklist_lua.render(milestone, mod.ROWS, verdicts, mod.watch(ctx), ctx.build)`, bytes, LF) when its text changed.
     7. Report (also written to `<state>/last-report.txt`):
        ```
        ingest m1: <n> new records (<k> from build <x>, reported only)
@@ -785,20 +1120,21 @@ git commit -m "docs: m1 checklist run by the watcher; markdown updates for inges
        NEEDS YOU    4     Ore fill: <note>
        ...
        NEW LUA ERRORS (<n>); /fnd errors shows them with their stacks
-         <first line of each>
-       CHANGED <comma-separated repo paths> | nothing
+         <first line of msg> | <first non-empty line of stack> (Forevernomics <fnVersion or ?>, helper <helper or ?>)
+       CHANGED <comma-separated labels> | nothing
        BUILD ok (stamp <s>) | BUILD failed: <problem lines> | BUILD not needed
        VERIFY ok | VERIFY failed: <lines>
        ```
-       Status words upper-case, padded to 12; row ids padded to 6. The `(... reported only)` part appears only when `k > 0`; the error section only when `n > 0`.
-    Exit code 3 when there is a new error record, a build problem or a verify error; else 0.
-  - `cli.py`: subcommand `ingest` with `--wtf` (required), `--milestone` (default `m1`), `--sources`, `--cache`, `--data`, `--hand`, `--state`, `--checklist-md`, `--checklist-lua`, `--no-verify-hashes`; prints the report, returns the exit code. Help: `judge the in-game checklist recordings, edit data, rebuild and report`.
+       Status words upper-case, padded to 12; row ids padded to 6. The `(... reported only)` part appears only when `k > 0`; the error section only when `n > 0`. CHANGED labels, in this order: those `ed.finish()` returned, `Data/<Name>.lua` for each generated file `write_files` changed (bytes before and after), `docs/checklists/<milestone>.md` and `dev/!ForevernomicsDev/Checklist.lua` when written (fixed labels, whatever the real paths).
+    Exit code 3 when there is a new error record, a build failure (from `ed.finish()` or from the rebuild) or a verify error; else 0.
+  - `cli.py`: subcommand `ingest` with `--wtf` (required), `--milestone` (default `m1`), `--sources`, `--cache`, `--data`, `--hand`, `--state`, `--checklist-md`, `--checklist-lua`, `--no-verify-hashes`; prints the report, returns the exit code. Help: `judge the in-game checklist recordings, edit data, rebuild and report`. `cmd_ingest` imports `from .ingest.run import IngestPaths, run_ingest` inside the function, as `cmd_build` imports `build` (`build.py` imports `needed_sources` from `cli` at module level, so a top-level import would be circular). `run.py` takes `REPO` and `default_paths` from `cli`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def files(env):
-    return {p: p.read_bytes() for p in [env.hand, env.checklist_md, *sorted(env.data.glob("*.lua"))]}
+def files(env, lua=False):
+    ps = [env.hand, env.checklist_md, *sorted(env.data.glob("*.lua"))] + ([env.checklist_lua] if lua else [])
+    return {p: p.read_bytes() for p in ps}
 
 def test_end_to_end_ore_answer(ingest_env):
     make_wtf(ingest_env.wtf.parent, [record("session", {"fnLoaded": True, "firstLoaded": True}),
@@ -809,15 +1145,27 @@ def test_end_to_end_ore_answer(ingest_env):
     line = next(l for l in (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8").splitlines() if '"Crates.248697.options"' in l)
     assert 'confidence = "C"' in line
     assert 'id = "4"' in ingest_env.checklist_lua.read_text(encoding="utf-8")
-    assert "VERIFY ok" in report
+    assert "BUILD ok" in report and "VERIFY ok" in report
 
 def test_ingest_twice_changes_nothing(ingest_env):
     make_wtf(ingest_env.wtf.parent, [record("answer", {"row": "4", "subject": "248697", "choice": "both"})])
     run_ingest(ingest_env, "m1")
-    before = files(ingest_env); arch = (ingest_env.state / "evidence.json").read_bytes()
+    before = files(ingest_env, lua=True); arch = (ingest_env.state / "evidence.json").read_bytes()
     code, report = run_ingest(ingest_env, "m1")
-    assert files(ingest_env) == before and (ingest_env.state / "evidence.json").read_bytes() == arch
+    assert files(ingest_env, lua=True) == before and (ingest_env.state / "evidence.json").read_bytes() == arch
     assert "CHANGED nothing" in report and re.search(r"^DIFFERS +4 ", report, re.M)
+
+def test_correction_survives_second_run(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [record("merchant", {"items": [{"item": 3372, "price": 250, "stack": 5}]})])
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and re.search(r"^DIFFERS +8 ", report, re.M)
+    before = files(ingest_env, lua=True); arch = (ingest_env.state / "evidence.json").read_bytes()
+    code, report = run_ingest(ingest_env, "m1")
+    assert files(ingest_env, lua=True) == before and (ingest_env.state / "evidence.json").read_bytes() == arch
+    assert "CHANGED nothing" in report and re.search(r"^DIFFERS +8 ", report, re.M)
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert re.search(r"^\| 8 \|.*\| \[C\] 1\.60\.1\.fixture \(corrected, see Findings\) \|$", md, re.M)
+    assert "- [C] 1.60.1.fixture Vendor.3372.price: 40 -> 50 (row 8)" in md
 
 def test_other_build_is_reported_not_applied(ingest_env):
     make_wtf(ingest_env.wtf.parent, [record("answer", {"row": "4", "subject": "248697", "choice": "both"}, build="1.60.1.71309")])
@@ -830,10 +1178,85 @@ def test_other_build_is_reported_not_applied(ingest_env):
 
 def test_new_lua_error_exits_3(ingest_env):
     make_wtf(ingest_env.wtf.parent, [], errors=[{"id": "1000-e1", "session": 1000, "t": 1000, "build": "1.60.1.fixture",
-             "msg": "Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom", "stack": "", "count": 1}])
+             "msg": "Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom", "stack": "\nInterface/AddOns/Forevernomics/Core/Probe.lua:3: in main chunk", "count": 1}])
     code, report = run_ingest(ingest_env, "m1")
     assert code == 3 and "NEW LUA ERRORS (1)" in report
+    assert "  Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom | Interface/AddOns/Forevernomics/Core/Probe.lua:3: in main chunk" in report
     assert run_ingest(ingest_env, "m1")[0] == 0   # not new the second time
+
+def test_ingest_keeps_crlf_checklist(ingest_env):
+    md = ingest_env.checklist_md
+    md.write_bytes(md.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    make_wtf(ingest_env.wtf.parent, [record("answer", {"row": "4", "subject": "248697", "choice": "only-11370"})])
+    run_ingest(ingest_env, "m1")
+    data = md.read_bytes()
+    assert b"[C] 1.60.1.fixture" in data and b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
+
+def test_failed_build_is_retried(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [record("merchant", {"items": [{"item": 3372, "price": 250, "stack": 5}]})])
+    csv = ingest_env.cache / "wago" / "1.60.1.fixture" / "ItemSparse.csv"
+    csv.rename(csv.with_suffix(".bak"))
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed" in report
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed" in report   # stale data: rebuilt again, not "BUILD not needed"
+    csv.with_suffix(".bak").rename(csv)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and "BUILD ok" in report and "VERIFY ok" in report
+    assert "value = 50" in next(l for l in (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8").splitlines()
+                                if '"Vendor.3372.price"' in l)
+
+RECIPE = {"profession": "Mining", "recipes": [{"spell": 2659, "item": 2841, "yieldMin": 1, "yieldMax": 1,
+          "reagents": [{"item": 2840, "qty": 1}, {"item": 3576, "qty": 1}]}]}
+
+def test_failed_build_in_finish_is_reported(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [record("recipes", RECIPE)])   # new override paths: finish runs a candidate build
+    csv = ingest_env.cache / "wago" / "1.60.1.fixture" / "ItemSparse.csv"
+    csv.rename(csv.with_suffix(".bak"))
+    ov = (ingest_env.data / "Overrides.lua").read_bytes()
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 3 and "BUILD failed: not in cache" in report and "VERIFY" in report
+    assert (ingest_env.data / "Overrides.lua").read_bytes() == ov
+    assert re.search(r"^NEEDS YOU +7 ", report, re.M)            # its edits were rolled back: not PASS/DIFFERS
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert re.search(r"^\| 7 \|.*\| not yet \(needs you\) \|$", md, re.M) and "(row 7)" not in md   # no Findings line
+    csv.with_suffix(".bak").rename(csv)
+    code, report = run_ingest(ingest_env, "m1")          # the dropped entries are staged again
+    assert code == 0 and "BUILD ok" in report and "VERIFY ok" in report
+    assert '"Recipes.2659.yieldMax"' in (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8")
+
+def test_ah_rekey_survives_second_run(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [record("ah", {"map": 1435, "mapName": "Stranglethorn Vale", "zone": "Stranglethorn Vale",
+                                                   "realZone": "Stranglethorn Vale", "subZone": "Booty Bay"})])
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and re.search(r"^DIFFERS +5a ", report, re.M)
+    assert "1435" in json.loads(ingest_env.hand.read_text(encoding="utf-8"))["ahZones"]["data"]
+    before = files(ingest_env, lua=True)
+    code, report = run_ingest(ingest_env, "m1")
+    assert files(ingest_env, lua=True) == before and "CHANGED nothing" in report
+    assert re.search(r"^DIFFERS +5a ", report, re.M)
+
+def sale(item, name, price, cut, n):
+    return [record("listing", {"item": item, "name": name, "qty": 1, "unitPrice": price, "map": 1454, "subZone": "Orgrimmar"}, t=1000 + n, n=n),
+            record("invoice", {"invoiceType": "seller", "itemName": name, "bid": price, "buyout": price, "deposit": 0,
+                               "consignment": cut, "count": 1}, t=2000 + n, n=10 + n)]
+
+def test_cut_correction_twice_changes_nothing(ingest_env):
+    make_wtf(ingest_env.wtf.parent, sale(2840, "Copper Bar", 10000, 1000, 1) + sale(2589, "Linen Cloth", 500, 50, 2))
+    code, report = run_ingest(ingest_env, "m1")
+    assert re.search(r"^DIFFERS +9\.3 ", report, re.M) and "sell for 10s or more" not in report
+    before = files(ingest_env, lua=True)
+    code, report = run_ingest(ingest_env, "m1")
+    assert files(ingest_env, lua=True) == before and "CHANGED nothing" in report
+    assert re.search(r"^DIFFERS +9\.3 ", report, re.M)
+
+def test_parent_cell_open_until_every_child_done(ingest_env):
+    make_wtf(ingest_env.wtf.parent, sale(2840, "Copper Bar", 10000, 500, 1))   # 9.3 pass; 9.7 and 9.11 open
+    code, report = run_ingest(ingest_env, "m1")
+    assert re.search(r"^PASS +9\.3 ", report, re.M)
+    md = ingest_env.checklist_md.read_text(encoding="utf-8")
+    assert re.search(r"^\| 9 \|.*\| not yet \|$", md, re.M)
+    assert re.search(r"^\| 9\.3 \|.*\| \[C\] 1\.60\.1\.fixture \|$", md, re.M)
 
 def test_checklist_lua_is_valid_lua_data(ingest_env):
     make_wtf(ingest_env.wtf.parent, [])
@@ -841,6 +1264,20 @@ def test_checklist_lua_is_valid_lua_data(ingest_env):
     body = ingest_env.checklist_lua.read_text(encoding="utf-8").split("ns.Checklist = ", 1)[1]
     t = parse_literal(body)
     assert [r["id"] for r in t["rows"]][:3] == ["1", "2", "3"] and 3402 in t["watch"]["currencies"]
+    assert t["watch"]["writs"] == [264136, 264139, 264156, 264159]
+
+def test_checklist_lua_golden():
+    q = (Question("264136", "Writ 264136", (Choice("can", "Can accept"), Choice("cannot", "Cannot accept"))),
+         Question("264139", "Writ 264139", (Choice("can", "Can accept"), Choice("cannot", "Cannot accept"))))
+    rows = [Row("2", "Version", "Press Run", "A", Action("slash", args="version"), None),
+            Row("9a-d", "Names", "Press Read", "E", Action("read", reads=(("currency", 3402), ("faction", 2587))), None),
+            Row("6", "Faction writs", "Click the result", "C", Action("answer", questions=q), None),
+            Row("7", "Recipes", "Open each profession window", "D", Action("passive"), None)]
+    verdicts = {"2": Verdict("pass", "ok"), "9a-d": Verdict("open", ""), "6": Verdict("needs you", "Writ 264136"),
+                "7": Verdict("open", "compared 0, other recipes 0")}
+    watch = {"items": [248767], "currencies": [3402], "factions": [2587], "spells": [1225485], "writs": [264136]}
+    got = checklist_lua.render("m1", rows, verdicts, watch, "1.60.1.fixture")
+    assert got.encode("utf-8") == (REPO / "tests/fixtures/dev/Checklist.lua").read_bytes()
 
 def test_cli_ingest(ingest_env, capsys):
     make_wtf(ingest_env.wtf.parent, [])
@@ -850,12 +1287,14 @@ def test_cli_ingest(ingest_env, capsys):
     assert cli.main(args) == 0 and "ingest m1:" in capsys.readouterr().out
 ```
 
+The golden file `tests/fixtures/dev/Checklist.lua` is written once from `checklist_lua.render` of exactly that input, read through by hand against the schema (one row per action kind; `args` only on the slash row, `reads` only on the read row, `questions` only on the answer row, none on the passive row), and committed; Task 11 loads it in a busted spec. (`tests/**/*.lua` has `max_line_length = false` in `.luacheckrc`, and the file uses no globals.)
+
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `py -m pytest tools/tests/test_ingest_run.py -q`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `checklist_lua.py`, `run.py` and the CLI subcommand**
+- [ ] **Step 3: Implement `checklist_lua.py`, `run.py` and the CLI subcommand; write the golden file**
 
 - [ ] **Step 4: Run them to see them pass**
 
@@ -865,7 +1304,7 @@ Expected: all pass; the help lists the options above.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add tools/gendata/ingest tools/gendata/cli.py tools/tests/conftest.py tools/tests/test_ingest_run.py
+git add tools/gendata/ingest tools/gendata/cli.py tools/tests/conftest.py tools/tests/test_ingest_run.py tests/fixtures/dev/Checklist.lua
 git commit -m "feat(tools): gen_data.py ingest judges, edits, rebuilds and reports"
 ```
 
@@ -876,9 +1315,10 @@ git commit -m "feat(tools): gen_data.py ingest judges, edits, rebuilds and repor
 **Files:**
 - Create: `dev/!ForevernomicsDev/!ForevernomicsDev.toc`, `API.lua`, `Store.lua`, `Errors.lua`, `Init.lua`
 - Create: `tests/helpers/fake_dev_api.lua`, `tests/helpers/dev_addon.lua`, `tests/dev/store_spec.lua`, `tests/dev/errors_spec.lua`, `tests/dev/init_spec.lua`
-- Modify: `.luacheckrc`, `.gitignore`
+- Modify: `.luacheckrc`, `.gitignore`, `tests/helpers/addon.lua` (loader options for the helper; existing callers unchanged)
 
 **Interfaces:**
+- Consumes: the Helper record contract (record and error shapes) and the `Checklist.lua` schema (shared sections above).
 - toc:
   ```
   ## Interface: 16001
@@ -896,10 +1336,14 @@ git commit -m "feat(tools): gen_data.py ingest judges, edits, rebuilds and repor
   ```
   (Tasks 10 and 11 insert `Recorders.lua`, `Actions.lua` and `Panel.lua` before `Init.lua`.)
 - `API.lua` (the only file with game globals; every function guarded with `pcall` like `Core/API.lua`): `SetEventHandler(fn)`, `RegisterEvent(e)`, `After(sec, fn)`, `Now()`, `LoadDB()`, `StoreDB(db)`, `GetIdentity() -> { char, realm, faction, build }`, `GetHelperVersion()`, `GetFnVersion()`, `IsFnLoaded() -> bool` (`SlashCmdList.FOREVERNOMICS ~= nil`; check the key in `Core/Slash.lua`), `InstallErrorHandler(onError)` (chains: `local prev = geterrorhandler(); seterrorhandler(function(msg, ...) pcall(onError, safeString(msg), safeString(debugstack(2))) return prev(msg, ...) end)`; `safeString` maps a secret value to `"<secret>"`), `RegisterSlash(fn)` (`SLASH_FNDEV1 = "/fnd"`), `Print(text)`. Tasks 10–11 add the rest (listed there).
-- `Store.lua` (`ns.Store`): `MAX_RECORDS = 2000`, `MAX_ERRORS = 200`; `Attach(db: table|nil) -> db` (creates `{ schema = 1, records = {}, errors = {} }` when nil or of another schema, sets `session = API.Now()`, flushes errors queued before attach); `Add(kind, data) -> record` (contract envelope; drops the oldest beyond the cap); `AddError(msg, stack)` (same `msg` and `stack` in this session → `count + 1` on the existing error); `Session() -> number`; `Since(session) -> records, errors`; `db` (the attached table).
+- `Store.lua` (`ns.Store`): `MAX_RECORDS = 2000`, `MAX_ERRORS = 200`; `Attach(db: table|nil) -> db` (creates `{ schema = 1, records = {}, errors = {} }` when nil or of another schema, sets `session = API.Now()`, flushes errors queued before attach); `Add(kind, data) -> record` (contract envelope; drops the oldest beyond the cap); `AddError(msg, stack)` (contract error shape, with `fnVersion = API.GetFnVersion()` and `helper = API.GetHelperVersion()`; same `msg` and `stack` in this session → `count + 1` on the existing error); `Session() -> number`; `Since(session) -> records, errors`; `db` (the attached table).
 - `Errors.lua`: at file load, `ns.firstLoaded = not ns.API.IsFnLoaded()` and `ns.API.InstallErrorHandler(function(msg, stack) ns.Store.AddError(msg, stack) end)` (looked up at call time, so a replaced `AddError` is used).
-- `Init.lua` (`ns.Init`): own small dispatcher (`On(event, fn)`, every handler under `pcall`, a failure goes to `Store.AddError`); `ADDON_LOADED` for `!ForevernomicsDev` → `Store.Attach(API.LoadDB())`, `API.StoreDB(db)`, `API.RegisterSlash(Init.Slash)`; `PLAYER_LOGIN` → `Store.Add("session", { helper, fnLoaded = API.IsFnLoaded(), fnVersion = API.GetFnVersion(), firstLoaded = ns.firstLoaded })`. Until Task 11, `/fnd` prints `Forevernomics Dev: <n> records, <k> errors this session`.
-- Test harness: `tests/helpers/dev_addon.lua` `boot(state?) -> ns, fake` loads the helper toc's files (except `API.lua`, and `Checklist.lua`; `state.checklist` is injected as `ns.Checklist` instead) into a strict sandbox with `ns.API = fake_dev_api.new(state)`. `fake_dev_api` mirrors every `API.lua` function, holds state in `fake.ctl.state`, records prints, fires events (`ctl.fire(event, ...)`), runs timers (`ctl.advance(sec)`), and `ctl.raise(msg)` calls the installed error handler, which calls the previous one (that appends to `ctl.prevErrors`).
+- Each helper file starts with `local _, ns = ...` (as most of `Core/` does), except `Init.lua`, which starts with `local addonName, ns = ...` and compares the `ADDON_LOADED` name with `addonName` (as `Core/Constants.lua` binds it). An unused `addonName` is luacheck warning W211 (`.luacheckrc` ignores only `21[12]/_.*`), which fails Step 4.
+- `Init.lua` (`ns.Init`): own small dispatcher (`On(event, fn)`, every handler under `pcall`, a failure goes to `Store.AddError`); `ADDON_LOADED` whose name equals `addonName` (never a literal) → `Store.Attach(API.LoadDB())`, `API.StoreDB(db)`, `API.RegisterSlash(Init.Slash)`; `PLAYER_LOGIN` → `Store.Add("session", { helper, fnLoaded = API.IsFnLoaded(), fnVersion = API.GetFnVersion(), firstLoaded = ns.firstLoaded })`. Until Task 11, `/fnd` prints `Forevernomics Dev: <n> records, <k> errors this session`.
+- Test harness:
+  - `tests/helpers/addon.lua`: `addon.load(opts)` gains `opts.name` (default `addon.NAME`) and `opts.dir` (default `""`, a prefix joined onto each toc entry before `readFile` and used in the chunk name). `except` is looked up by the toc entry before the prefix is added. Each chunk is called as `chunk(opts.name or addon.NAME, ns)`. Today `load` always passes `"Forevernomics"` and opens paths relative to the repo root, while `tocFiles` returns toc-relative names; `readFile` and `compile` stay file-local.
+  - `tests/helpers/dev_addon.lua`: `DIR = "dev/!ForevernomicsDev/"`. `boot(state?) -> ns, fake, env`: `local fake = require("helpers.fake_dev_api").new(state)`, then `addon.load({ files = addon.tocFiles(DIR .. "!ForevernomicsDev.toc"), dir = DIR, name = "!ForevernomicsDev", except = { ["API.lua"] = true, ["Checklist.lua"] = true }, ns = { API = fake, Checklist = state and state.checklist } })` in a strict `Sandbox.new()`. When `state.checklistFile` (a repo-relative path) is set, that file is loaded in place of the toc's `Checklist.lua`, after the other files, with the same `(addonName, ns)` varargs and sandbox; it wins over `state.checklist`.
+  - `fake_dev_api` mirrors every `API.lua` function, holds state in `fake.ctl.state`, records prints, fires events (`ctl.fire(event, ...)`), runs timers (`ctl.advance(sec)`), and `ctl.raise(msg)` calls the installed error handler, which calls the previous one (that appends to `ctl.prevErrors`).
 - `.luacheckrc`: `exclude_files` adds `"dev/!ForevernomicsDev/Checklist.lua"`; `files["dev/!ForevernomicsDev/API.lua"]` gets `read_globals` for only the globals `API.lua` uses and `globals = { "ForevernomicsDevDB", "SLASH_FNDEV1" }` plus `SlashCmdList` as a writable field. All other helper files stay pure.
 - `.gitignore`: add `dev/!ForevernomicsDev/Checklist.lua` and `tools/.local/`.
 
@@ -919,7 +1363,7 @@ end)
 
 Add, in the same style:
 - Store: `caps records at 2000, dropping the oldest` (2001 adds → 2000 records, the first id `"5000-2"`); `counts a repeated error instead of adding it`; `keeps errors raised before ADDON_LOADED`; `starts a new db for another schema`.
-- Error capture (`tests/dev/errors_spec.lua`): `records the error and still calls the previous handler` (`ctl.raise("Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom")` → one entry in `ctl.prevErrors` and `ns.Store.db.errors[1].msg` equal to it); `calls the previous handler even when recording fails` (`ns.Store.AddError` replaced by a function that errors); `notes whether Forevernomics was loaded first` (`state.fnLoadedAtStart = true` → `ns.firstLoaded == false`).
+- Error capture (`tests/dev/errors_spec.lua`): `records the error and still calls the previous handler` (`ctl.raise("Interface/AddOns/Forevernomics/Core/Probe.lua:3: boom")` → one entry in `ctl.prevErrors` and `ns.Store.db.errors[1].msg` equal to it, and the error carries `fnVersion` and `helper`); `calls the previous handler even when recording fails` (`ns.Store.AddError` replaced by a function that errors); `notes whether Forevernomics was loaded first` (`state.fnLoadedAtStart = true` → `ns.firstLoaded == false`).
 - Bootstrap (`tests/dev/init_spec.lua`): `writes a session record at login`; `registers /fnd`; `records a handler error instead of breaking dispatch`.
 
 - [ ] **Step 2: Run them to see them fail**
@@ -937,7 +1381,7 @@ Expected: all pass; `luacheck .` reports 0 warnings, including `dev/`.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add dev tests/helpers/fake_dev_api.lua tests/helpers/dev_addon.lua tests/dev .luacheckrc .gitignore
+git add dev tests/helpers/addon.lua tests/helpers/fake_dev_api.lua tests/helpers/dev_addon.lua tests/dev .luacheckrc .gitignore
 git commit -m "feat(dev): helper addon skeleton with record store and chained error capture"
 ```
 
@@ -947,18 +1391,18 @@ git commit -m "feat(dev): helper addon skeleton with record store and chained er
 
 **Files:**
 - Create: `dev/!ForevernomicsDev/Recorders.lua`, `tests/dev/recorders_spec.lua`
-- Modify: `dev/!ForevernomicsDev/!ForevernomicsDev.toc` (insert `Recorders.lua` before `Init.lua`), `API.lua`, `Init.lua`, `tests/helpers/fake_dev_api.lua`
+- Modify: `dev/!ForevernomicsDev/!ForevernomicsDev.toc` (insert `Recorders.lua` before `Init.lua`), `API.lua`, `Init.lua`, `tests/helpers/fake_dev_api.lua`, `.luacheckrc` (`files["dev/!ForevernomicsDev/API.lua"].read_globals` gains every game global the Task 10 `API.lua` functions use that Task 9 did not list: `GetMoney`, `C_CurrencyInfo`, `C_Reputation`, `C_Item`, `C_SpellBook`, `C_Map`, `GetZoneText`, `GetRealZoneText`, `GetSubZoneText`, `hooksecurefunc`, `C_AuctionHouse`, `GetInboxNumItems`, `GetInboxText`, `GetInboxInvoiceInfo`, `GetInboxHeaderInfo`, `GetMerchantNumItems`, `GetMerchantItemID`, `C_MerchantFrame`, `C_TradeSkillUI`, `Enum`)
 
 **Interfaces:**
-- `API.lua` adds (all from "Verified game API"): `GetMoney()`, `GetCurrency(id) -> { name, quantity }|nil`, `GetFaction(id) -> { name, reaction, standing = currentStanding }|nil`, `GetItemCount(id)`, `IsSpellKnown(id)`, `GetAHLocation() -> { map, mapName, zone, realZone, subZone }`, `HookAuctionPosts(fn)` (post-hooks `PostCommodity` and `PostItem` once; calls `fn({ item, name, qty, unitPrice|buyout })`, reading the item through `C_Item.DoesItemExist`/`GetItemID`/`GetItemName`), `GetInvoices() -> { { invoiceType, itemName, buyer, bid, buyout, deposit, consignment, count }, ... }` (only mails where `select(5, GetInboxText(i))` is true), `GetMerchantItems() -> { { item, price, stack, currency }, ... }` (from `GetMerchantItemID(i)` and `C_MerchantFrame.GetItemInfo(i)`; items with a nil ID are skipped), `GetOpenRecipes() -> { profession, recipes }|nil` (nil while the data source is changing or for a linked, guild or NPC window; only learned recipes with an `outputItemID`; Basic reagent slots only).
+- `API.lua` adds (all from "Verified game API"): `GetMoney()`, `GetCurrency(id) -> { name, quantity }|nil`, `GetFaction(id) -> { name, reaction, standing = currentStanding }|nil`, `GetItemCount(id)`, `IsSpellKnown(id)`, `GetAHLocation() -> { map, mapName, zone, realZone, subZone }` (the "Location" row: `C_Map.GetBestMapForUnit("player")`, `C_Map.GetMapInfo(map).name`, `GetZoneText()`, `GetRealZoneText()`, `GetSubZoneText()`, each under `pcall` as in `Core/API.lua:170-184`), `HookAuctionPosts(fn)` (post-hooks `PostCommodity` and `PostItem` once; calls `fn({ item, name, qty, unitPrice|buyout })`, reading the item through `C_Item.DoesItemExist`/`GetItemID`/`GetItemName`), `GetInvoices() -> { { invoiceType, itemName, buyer, sender, bid, buyout, deposit, consignment, count }, ... }` (only mails where `select(5, GetInboxText(i))` is true; `sender = select(3, GetInboxHeaderInfo(i))`), `GetMerchantItems() -> { { item, price, stack, currency }, ... }` (from `GetMerchantItemID(i)` and `C_MerchantFrame.GetItemInfo(i)`; items with a nil ID are skipped), `GetOpenRecipes() -> { profession, recipes }|nil` (nil while the data source is changing or for a linked, guild or NPC window; only learned recipes with an `outputItemID`; Basic reagent slots only).
 - `Recorders.lua` (`ns.Recorders`): `WINDOW = 2` seconds, `AH_PROBE_DELAY = 1` second; `Start()` (called from `Init` at `PLAYER_LOGIN`):
-  - **Change**: the watch list is `ns.Checklist and ns.Checklist.watch` (else empty). Baseline snapshot (money, each watched currency's quantity, each watched faction's standing and reaction, each watched item's count) taken 3 s after `PLAYER_LOGIN`. On `PLAYER_MONEY`, `CURRENCY_DISPLAY_UPDATE`, `UPDATE_FACTION`, `BAG_UPDATE_DELAYED` and `QUEST_TURNED_IN(questID)`: take a snapshot; if it differs from the baseline, the window is open (remember quest IDs; `merchant` is true if a merchant was open at any time in the window) and its close is pushed to `WINDOW` seconds after this event (a generation counter makes earlier timers no-ops). On close: one `change` record with `money`, `favor` (the first watched currency), `rep[f]`, `items[id]` deltas between the window's start baseline and the last snapshot (zero entries left out), `standing[f]` (reaction after), `quests`, `merchant`, and `diplomat = API.IsSpellKnown(watch.spells[1])`; the last snapshot becomes the baseline. A `QUEST_TURNED_IN` with no value change still opens a window (its record then holds only `quests`).
+  - **Change**: the watch list is `ns.Checklist and ns.Checklist.watch` (else empty); its `items`, `currencies`, `factions`, `spells` and `writs` are lists of IDs (the `Checklist.lua` schema), read with `ipairs`. Baseline snapshot (money, each watched currency's quantity, each watched faction's standing and reaction, each watched item's count) taken 3 s after `PLAYER_LOGIN`. On `PLAYER_MONEY`, `CURRENCY_DISPLAY_UPDATE`, `UPDATE_FACTION`, `BAG_UPDATE_DELAYED` and `QUEST_TURNED_IN(questID)`: take a snapshot; if it differs from the baseline, the window is open (remember quest IDs; `merchant` is true if a merchant was open at any time in the window) and its close is pushed to `WINDOW` seconds after this event (a generation counter makes earlier timers no-ops). On close: one `change` record with `money`, `favor` (the first watched currency), `rep[f]`, `items[id]` deltas between the window's start baseline and the last snapshot (zero entries left out), `standing[f]` (reaction after), `quests`, `merchant`, and `diplomat = API.IsSpellKnown(watch.spells[1])`; the last snapshot becomes the baseline. A `QUEST_TURNED_IN` with no value change still opens a window (its record then holds only `quests`).
   - **Merchant**: `MERCHANT_SHOW` → merchant open; after 0.5 s one `merchant` record; `MERCHANT_CLOSED` → closed.
   - **AH**: `AUCTION_HOUSE_SHOW` → one `ah` record (remembered as the current AH); after `AH_PROBE_DELAY`, `ns.Actions.RunSlash("probe ah")` when `ns.Actions` exists (Task 11). `AUCTION_HOUSE_CLOSED` forgets it.
   - **Listing**: `API.HookAuctionPosts` at `Start` → one `listing` record per post with `map` and `subZone` of the current AH.
-  - **Invoice**: `MAIL_INBOX_UPDATE` → `API.GetInvoices()`; one `invoice` record per invoice not yet seen this session (key: all fields joined).
+  - **Invoice**: `MAIL_INBOX_UPDATE` → `API.GetInvoices()`; one `invoice` record per invoice not yet seen this session (key: all fields joined, `sender` included).
   - **Profession**: `TRADE_SKILL_LIST_UPDATE` → after 0.5 s `API.GetOpenRecipes()`; one `recipes` record when the profession's recipe set (spells joined) is new this session.
-  - **Quest**: `QUEST_ACCEPTED(questId)` → `quest` record `{ accepted = questId }`.
+  - **Quest**: `QUEST_ACCEPTED(questId)` → `quest` record `{ accepted = questId, writs = { [itemID] = count } }`, the bag counts (`API.GetItemCount`) of the `watch.writs` items, zero counts left out (spec 5.2: "accepted quest IDs and writ items in bags").
 
 - [ ] **Step 1: Write the failing specs**
 
@@ -987,7 +1431,7 @@ describe("change recorder", function()
 end)
 ```
 
-Add, in the same style: `starts a new record after the window closes` (two changes 5 s apart → 2 records); `records nothing when nothing watched changed`; `flags a merchant that was open during the window`; `records the AH and runs the AH probe a second later` (`ns.Actions` stubbed with a spy); `records a listing with the AH's map` (`fake.ctl.post({ item = 2840, name = "Copper Bar", qty = 1, unitPrice = 10000 })`); `records each invoice once per session`; `records merchant items`; `records an open profession once per recipe set`; `records accepted quests`.
+Add, in the same style: `starts a new record after the window closes` (two changes 5 s apart → 2 records); `records nothing when nothing watched changed`; `flags a merchant that was open during the window`; `records the AH and runs the AH probe a second later` (`ns.Actions` stubbed with a spy); `records a listing with the AH's map` (`fake.ctl.post({ item = 2840, name = "Copper Bar", qty = 1, unitPrice = 10000 })`); `records each invoice once per session` (with its sender); `records merchant items`; `records an open profession once per recipe set`; `records accepted quests with the writs in bags` (`watch.writs = { 264136 }`, `items[264136] = 1` → `{ accepted = 94336, writs = { [264136] = 1 } }`).
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -1003,7 +1447,7 @@ Expected: all pass, luacheck clean.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add dev tests/dev tests/helpers/fake_dev_api.lua
+git add dev tests/dev tests/helpers/fake_dev_api.lua .luacheckrc
 git commit -m "feat(dev): recorders for changes, AH, listings, invoices, merchants, professions and quests"
 ```
 
@@ -1013,12 +1457,12 @@ git commit -m "feat(dev): recorders for changes, AH, listings, invoices, merchan
 
 **Files:**
 - Create: `dev/!ForevernomicsDev/Actions.lua`, `dev/!ForevernomicsDev/Panel.lua`, `tests/dev/actions_spec.lua`, `tests/dev/panel_spec.lua`
-- Modify: toc (insert `Actions.lua`, `Panel.lua` before `Init.lua`), `API.lua`, `Init.lua`, `tests/helpers/fake_dev_api.lua`
+- Modify: toc (insert `Actions.lua`, `Panel.lua` before `Init.lua`), `API.lua`, `Init.lua`, `tests/helpers/fake_dev_api.lua`, `.luacheckrc` (`files["dev/!ForevernomicsDev/API.lua"].read_globals` gains the globals `HookChat`, `RunFnSlash` and `CreatePanel` use that Tasks 9 and 10 did not list: `DEFAULT_CHAT_FRAME`, `UIParent`, and `CreateFrame` / `hooksecurefunc` if not already there; `SlashCmdList` is already writable from Task 9)
 
 **Interfaces:**
 - `API.lua` adds: `HookChat(fn)` (once: `hooksecurefunc(DEFAULT_CHAT_FRAME, "AddMessage", function(_, text) fn(text) end)`), `RunFnSlash(args) -> ok, err` (`pcall(SlashCmdList.FOREVERNOMICS, args)`; not loaded → `false, "Forevernomics is not loaded"`), `GetCurrencyName(id)`, `GetFactionName(id)`, `CreatePanel(handlers) -> view` with `view:Render(model)`, `view:Toggle()`, `view:ShowCopy(text)` (a `BasicFrameTemplateWithInset` frame; one line per row: status, id, label, note, and buttons; a separate copy frame with an `InputScrollFrameTemplate` whose `EditBox` gets the text, focus and `HighlightText()`).
-- `Actions.lua` (`ns.Actions`): `RunSlash(args) -> lines` (lines printed to chat while the command runs; one `slash` record `{ args, ok, err?, lines }`; `last` output kept for the copy box), `Read(reads)` (one `read` record: `currencies[id] = API.GetCurrencyName(id)`, `factions[id] = API.GetFactionName(id)`, nil names left out), `Answer(rowId, subject, choice)` (one `answer` record; prints `Forevernomics Dev: row <id> <subject>: <choice> saved`).
-- `Panel.lua` (`ns.Panel`, pure): `Model(checklist, newErrors) -> { title, errors, rows = { { id, label, text, status, note, buttons = { { label, kind, args | reads | subject+choice } } } } }` (`slash` → one button "Run"; `read` → "Read"; `answer` → one button per choice, per question, label `<question label>: <choice label>`; `passive` → none; no checklist → one row saying `run tools\devwatch.ps1 once to create Checklist.lua`); `CopyText(which, store) -> string` for `"last"` (last slash output), `"errors"` (this session's errors: message, count, stack) and `"session"` (one line per record this session: `<kind> <compact data>`).
+- `Actions.lua` (`ns.Actions`): `RunSlash(args) -> lines` (installs the chat hook with `API.HookChat` on its first call, not at load or login, so it works right after `ADDON_LOADED`; the captured lines are those received between the start and the return of `API.RunFnSlash(args)`; one `slash` record `{ args, ok, err?, lines }`; `last` output kept for the copy box), `Read(reads)` (`reads` is a row's `reads` list from the `Checklist.lua` schema, `{ { kind = "currency"|"faction", id = int }, ... }`; one `read` record: `currencies[id] = API.GetCurrencyName(id)` for `"currency"`, `factions[id] = API.GetFactionName(id)` for `"faction"`, nil names left out), `Answer(rowId, subject, choice)` (one `answer` record; prints `Forevernomics Dev: row <id> <subject>: <choice> saved`).
+- `Panel.lua` (`ns.Panel`, pure; reads rows in the `Checklist.lua` schema: `row.action` is a string, with `args`, `questions` or `reads` beside it): `Model(checklist, newErrors) -> { title, errors, rows = { { id, label, text, status, note, buttons = { { label, kind, args | reads | subject+choice } } } } }` (`slash` → one button "Run"; `read` → "Read"; `answer` → one button per choice, per question, label `<question label>: <choice label>`; `passive` → none; no checklist → one row saying `run tools\devwatch.ps1 once to create Checklist.lua`); `CopyText(which, store) -> string` for `"last"` (last slash output), `"errors"` (this session's errors: message, count, `fnVersion`, `helper`, stack) and `"session"` (one line per record this session: `<kind> <compact data>`).
 - `/fnd` (`Init.Slash`): empty → toggle panel; `copy` → copy box with `CopyText("session")`; `errors` → `CopyText("errors")`; `last` → `CopyText("last")`; anything else → usage line `Forevernomics Dev: /fnd [copy | errors | last]`.
 
 - [ ] **Step 1: Write the failing specs**
@@ -1036,7 +1480,7 @@ describe("actions", function()
 end)
 ```
 
-Add, in the same style: `records a failure when Forevernomics is not loaded`; `records an answer`; `reads names and leaves out missing ones` (faction 2586 nil on a Horde character); panel: `builds buttons from row actions` (a fixture checklist with one row of each action kind); `shows a hint when Checklist.lua is missing`; `copy text lists this session's errors with stacks`; `/fnd copy opens the copy box with the session summary`.
+Add, in the same style: `records a failure when Forevernomics is not loaded`; `records an answer`; `reads names and leaves out missing ones` (faction 2586 nil on a Horde character); panel: `builds buttons from row actions` (a hand-built checklist in the `Checklist.lua` schema with one row of each action kind); `builds the panel from a generated Checklist.lua` (boot with `checklistFile = "tests/fixtures/dev/Checklist.lua"`, the Task 8 golden file, fire `ADDON_LOADED`, then `ns.Panel.Model(ns.Checklist, {})` gives the slash row one "Run" button with `args = "version"`, the read row one "Read" button whose `reads` equal the file's list, the answer row four buttons labelled `<question label>: <choice label>` carrying `subject` and the choice `key`, and the passive row none); `shows a hint when Checklist.lua is missing`; `copy text lists this session's errors with stacks`; `/fnd copy opens the copy box with the session summary`.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -1052,7 +1496,7 @@ Expected: all pass, luacheck clean.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add dev tests/dev tests/helpers/fake_dev_api.lua
+git add dev tests/dev tests/helpers/fake_dev_api.lua .luacheckrc
 git commit -m "feat(dev): panel, row actions and copy box for the helper addon"
 ```
 
@@ -1062,29 +1506,36 @@ git commit -m "feat(dev): panel, row actions and copy box for the helper addon"
 
 **Files:**
 - Create: `tools/devwatch.ps1`
-- Modify: `README.md`, `docs/design.md` (the M6 packaging note: the package excludes `dev/`)
+- Modify: `README.md`, `docs/design.md` (the M6 row of the milestone table, `docs/design.md:348`; there is no separate packaging note). Today the row reads `| M6 | 1.0 | turn-in corrections, polish, packaging (CurseForge, Wago) |`; replace it with exactly ``| M6 | 1.0 | turn-in corrections, polish, packaging (CurseForge, Wago; the package excludes `dev/` (the developer helper addon) and `tools/`) |`` (the backticks around `dev/` and `tools/` are part of the row). Nothing else in `docs/design.md` changes.
 
 **Interfaces:**
 - `tools/devwatch.ps1 [-Game <path>] [-Once] [-Install] [-Python <cmd>]`, runs on Windows PowerShell 5.1 and PowerShell 7 (no `??`, no `&&`, no ternary):
-  - Repo root = the script's parent's parent. Settings file `tools/.local/devwatch.json` (`{ "game": "<path>" }`): `-Game` saves it; without `-Game` it is read; neither → error `devwatch: give -Game "<Forever client folder>" once`. The game folder must contain `WTF` and `Interface\AddOns` (else an error naming the missing one).
-  - `-Install`: for `Interface\AddOns\Forevernomics` → repo root and `Interface\AddOns\!ForevernomicsDev` → `dev\!ForevernomicsDev`: an existing junction to the right target is reported as ok; anything else at the path → error, nothing changed; missing → ask `Create junction <link> -> <target>? [y/N]` and create it with `New-Item -ItemType Junction` only on `y`. Then exits.
-  - Otherwise: run `ingest` once (`& $Python tools\gen_data.py ingest --wtf "<game>\WTF" --milestone m1`, `-Python` default `py`), print its output; `-Once` exits with ingest's exit code. Then poll every second: the newest `LastWriteTimeUtc` over `WTF\Account\**\SavedVariables\Forevernomics.lua` and `!ForevernomicsDev.lua`; when it is newer than at the last run and has not changed for 2 seconds, run `ingest` again. Exit code 3 → `[Console]::Beep(880, 300)` twice; exit code 1 → one low beep `[Console]::Beep(440, 500)`. Ctrl+C stops it.
+  - Repo root: `$Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)` (the folder above `tools`; PS 5.1 safe). Every path is built from it; nothing depends on the caller's current directory, so the watcher works the same from any folder. Settings file `Join-Path $Root 'tools\.local\devwatch.json'` (`{ "game": "<path>" }`): `-Game` saves it; without `-Game` it is read; neither → error `devwatch: give -Game "<Forever client folder>" once`. The game folder must contain `WTF` and `Interface\AddOns` (else an error naming the missing one).
+  - `-Install`: for `Interface\AddOns\Forevernomics` → `$Root` and `Interface\AddOns\!ForevernomicsDev` → `Join-Path $Root 'dev\!ForevernomicsDev'`: an existing junction to the right target is reported as ok; anything else at the path → error, nothing changed; missing → ask `Create junction <link> -> <target>? [y/N]` and create it with `New-Item -ItemType Junction` only on `y`. Then exits.
+  - Otherwise: run `ingest` once, print its output. Each run is `Push-Location $Root; try { & $Python (Join-Path $Root 'tools\gen_data.py') ingest --wtf (Join-Path $Game 'WTF') --milestone m1; $code = $LASTEXITCODE } finally { Pop-Location }` (`-Python` default `py`; the absolute script path makes `gen_data.py`'s `REPO` this clone); `-Once` exits with ingest's exit code. Then poll every second: the newest `LastWriteTimeUtc` over `WTF\Account\**\SavedVariables\Forevernomics.lua` and `!ForevernomicsDev.lua`; when it is newer than at the last run and has not changed for 2 seconds, run `ingest` again. Exit code 3 → `[Console]::Beep(880, 300)` twice; exit code 1 → one low beep `[Console]::Beep(440, 500)`. Ctrl+C stops it.
   - No parsing of game files, no rules; the only logic is paths, junctions, polling and beeps.
-- `README.md`: a section "Developer checklist tools (gaming PC)" with the one-time setup (git, Python 3.13, clone, `git checkout feature/m1-data`, `py tools\gen_data.py fetch`, `tools\devwatch.ps1 -Install -Game "<Forever client>"`), the session loop (start `tools\devwatch.ps1`, `/fnd`, `/reload`), and "The helper is a developer tool; it is never packaged for players."
+- `README.md`: a section "Developer checklist tools (gaming PC)" with the one-time setup (git, Python 3.13, clone, `git checkout feature/m1-data`, `py tools\gen_data.py fetch`, `tools\devwatch.ps1 -Install -Game "<Forever client>"`), the session loop (start `tools\devwatch.ps1`, `/fnd`, `/reload`), the undo ("To undo an edit ingest made, revert it and delete its entry (the data path, or `hand:<section>.<key>`) from `tools\.cache\devwatch\applied.json`; otherwise the next run keeps reporting it as done."), and "The helper is a developer tool; it is never packaged for players."
 
-- [ ] **Step 1: Write `tools/devwatch.ps1`, the README section and the design note**
+- [ ] **Step 1: Write `tools/devwatch.ps1`, the README section and the M6 row**
 
 - [ ] **Step 2: Smoke-test it in a scratch worktree** (ingest edits the working copy, so never in the real one)
 
+The script is not committed until Step 4, and `tools/.cache` is git-ignored, so copy both into the worktree first. Copy only the three source folders, never `tools\.cache\devwatch` (the real archive and ledger), so the first run still sees the fixture error as new.
+
 ```powershell
 git worktree add ..\fn-smoke HEAD
+Copy-Item tools\devwatch.ps1 ..\fn-smoke\tools\devwatch.ps1
+New-Item -ItemType Directory -Force ..\fn-smoke\tools\.cache | Out-Null
+Copy-Item -Recurse tools\.cache\warlune, tools\.cache\waylay, tools\.cache\wago ..\fn-smoke\tools\.cache\
 $game = Join-Path $env:TEMP "fn-game"; New-Item -ItemType Directory -Force "$game\Interface\AddOns" | Out-Null
 Copy-Item -Recurse -Force ..\fn-smoke\tools\tests\fixtures\devwatch\WTF "$game\WTF"
 powershell -NoProfile -File ..\fn-smoke\tools\devwatch.ps1 -Game $game -Once; "exit $LASTEXITCODE"
 pwsh -NoProfile -File ..\fn-smoke\tools\devwatch.ps1 -Once; "exit $LASTEXITCODE"
+git status --short
+git -C ..\fn-smoke status --short
 ```
 
-Expected: both runs print `ingest m1:` and a line per checklist row; the first exits 3 (the fixture's error record is new), the second 0. The fixture records carry build `1.60.1.71139`, the real data's build, so they are judged against the real data; both runs end with `VERIFY ok`. Then run it without `-Once`, set `(Get-Item "$game\WTF\Account\ACC\SavedVariables\!ForevernomicsDev.lua").LastWriteTime = Get-Date` and see a second report about 2–3 s later; Ctrl+C. Run `-Install` and answer `n` twice: nothing is created. Clean up: `git worktree remove --force ..\fn-smoke`, `Remove-Item -Recurse -Force $game`.
+Expected: both runs print `ingest m1:` and a line per checklist row; the first exits 3 (the fixture's error record is new), the second 0. The fixture records carry build `1.60.1.71139`, the real data's build, so they are judged against the real data and none is "reported only"; they edit no data (the change record is money only, the answer is row 6, which is report only), so no file under `Data/` and no `tools/hand_data.json` changes, and both runs end with `VERIFY ok`. `git status --short` in the real clone shows only `tools/devwatch.ps1`, `README.md` and `docs/design.md` (the smoke run touched only the worktree); `git -C ..\fn-smoke status --short` shows `docs/checklists/m1.md` (and `tools/devwatch.ps1`, the copy). Then run it without `-Once`, set `(Get-Item "$game\WTF\Account\ACC\SavedVariables\!ForevernomicsDev.lua").LastWriteTime = Get-Date` and see a second report about 2–3 s later; Ctrl+C. Run `-Install` and answer `n` twice: nothing is created. Clean up: `git worktree remove --force ..\fn-smoke` (this also removes the copied cache), `Remove-Item -Recurse -Force $game`.
 
 - [ ] **Step 3: Run the full check**
 

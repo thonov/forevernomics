@@ -34,7 +34,7 @@ files["dev/!ForevernomicsDev/API.lua"] = {
     "C_SpellBook", "C_Timer", "C_TradeSkillUI", "CreateFrame", "DEFAULT_CHAT_FRAME", "Enum", "GetBuildInfo",
     "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxNumItems", "GetMerchantItemID",
     "GetMerchantNumItems", "GetMoney", "GetRealmName", "GetRealZoneText", "GetServerTime", "GetSubZoneText",
-    "GetZoneText", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "hooksecurefunc",
+    "GetZoneText", "UIParent", "UnitFactionGroup", "UnitName", "debugstack", "geterrorhandler", "hooksecurefunc",
     "issecretvalue", "seterrorhandler",
     SlashCmdList = { fields = { FNDEV = { read_only = false } }, other_fields = true },
   },

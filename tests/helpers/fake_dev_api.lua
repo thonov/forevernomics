@@ -145,6 +145,43 @@ function FakeDevAPI.new(state)
   function fake.GetMerchantItems() return deepCopy(s.merchantItems) end
   function fake.GetOpenRecipes() return deepCopy(s.openRecipes) end
 
+  -- Actions: s.fnSlash is Forevernomics' slash handler (nil: not loaded); ctl.chat(text) is a chat message.
+  local chatListener
+  ctl.chatHooks = 0
+  -- Like API.lua: hooked once; the first listener stays.
+  function fake.HookChat(fn)
+    if not chatListener then
+      chatListener = fn
+      ctl.chatHooks = ctl.chatHooks + 1
+    end
+    return true
+  end
+  function ctl.chat(text)
+    if chatListener then chatListener(text) end
+  end
+  function fake.RunFnSlash(args)
+    if not s.fnSlash then return false, "Forevernomics is not loaded" end
+    return pcall(s.fnSlash, args)
+  end
+  function fake.GetCurrencyName(id) return s.currencies[id] and s.currencies[id].name end
+  function fake.GetFactionName(id) return s.factions[id] and s.factions[id].name end
+
+  -- The panel: ctl.panel = { handlers, model, renders, toggles, copies } once created.
+  function fake.CreatePanel(handlers)
+    local panel = { handlers = handlers, renders = 0, toggles = 0, copies = {} }
+    ctl.panel = panel
+    local view = {}
+    function view:Render(model) panel.model, panel.renders = model, panel.renders + 1 end
+    function view:Toggle() panel.toggles = panel.toggles + 1 end
+    function view:ShowCopy(text) panel.copies[#panel.copies + 1] = text end
+    return view
+  end
+  -- Clicks button b of row r of the last rendered model.
+  function ctl.click(r, b)
+    local panel = ctl.panel
+    panel.handlers.onClick(panel.model.rows[r].buttons[b])
+  end
+
   return fake
 end
 

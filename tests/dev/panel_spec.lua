@@ -1,0 +1,175 @@
+local dev = require("helpers.dev_addon")
+
+local QUESTIONS = {
+  { subject = "264136", label = "Writ 264136", choices = { { key = "can", label = "Can accept" },
+                                                           { key = "cannot", label = "Cannot accept" } } },
+}
+local READS = { { kind = "currency", id = 3402 }, { kind = "faction", id = 2587 } }
+
+local CHECKLIST = {
+  milestone = "m1", dataBuild = "1.60.1.fixture", watch = {},
+  rows = {
+    { id = "2", label = "Version", text = "Press Run", action = "slash", status = "pass", note = "ok", args = "version" },
+    { id = "9a-d", label = "Names", text = "Press Read", action = "read", status = "open", note = "", reads = READS },
+    { id = "6", label = "Faction writs", text = "Click", action = "answer", status = "needs you", note = "n",
+      questions = QUESTIONS },
+    { id = "7", label = "Recipes", text = "Open", action = "passive", status = "open", note = "" },
+  },
+}
+
+local function boot(state)
+  local ns, fake = dev.boot(state)
+  fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+  return ns, fake
+end
+
+describe("panel model", function()
+  it("builds buttons from row actions", function()
+    local ns = dev.boot()
+    local model = ns.Panel.Model(CHECKLIST, { {}, {} })
+    assert.equals(2, model.errors)
+    assert.is_string(model.title)
+    assert.equals(4, #model.rows)
+    local r = model.rows[1]
+    assert.same({ id = "2", label = "Version", text = "Press Run", status = "pass", note = "ok",
+                  buttons = { { label = "Run", kind = "slash", args = "version" } } }, r)
+    assert.same({ { label = "Read", kind = "read", reads = READS } }, model.rows[2].buttons)
+    assert.same({
+      { label = "Writ 264136: Can accept", kind = "answer", row = "6", subject = "264136", choice = "can" },
+      { label = "Writ 264136: Cannot accept", kind = "answer", row = "6", subject = "264136", choice = "cannot" },
+    }, model.rows[3].buttons)
+    assert.same({}, model.rows[4].buttons)
+  end)
+
+  it("builds the panel from a generated Checklist.lua", function()
+    local ns, fake = dev.boot({ checklistFile = "tests/fixtures/dev/Checklist.lua" })
+    fake.ctl.fire("ADDON_LOADED", "!ForevernomicsDev")
+    local rows = ns.Panel.Model(ns.Checklist, {}).rows
+    assert.equals(4, #rows)
+    assert.same({ { label = "Run", kind = "slash", args = "version" } }, rows[1].buttons)
+    assert.same({ { label = "Read", kind = "read", reads = ns.Checklist.rows[2].reads } }, rows[2].buttons)
+    assert.same({ { id = 3402, kind = "currency" }, { id = 2587, kind = "faction" } }, rows[2].buttons[1].reads)
+    local labels = {}
+    for _, b in ipairs(rows[3].buttons) do
+      labels[#labels + 1] = b.label .. "|" .. b.subject .. "|" .. b.choice
+    end
+    assert.same({ "Writ 264136: Can accept|264136|can", "Writ 264136: Cannot accept|264136|cannot",
+                  "Writ 264139: Can accept|264139|can", "Writ 264139: Cannot accept|264139|cannot" }, labels)
+    assert.same({}, rows[4].buttons)
+    assert.equals("needs you", rows[3].status)
+  end)
+
+  it("shows a hint when Checklist.lua is missing", function()
+    local ns = dev.boot()
+    local model = ns.Panel.Model(nil, {})
+    assert.equals(1, #model.rows)
+    assert.equals("run tools\\devwatch.ps1 once to create Checklist.lua", model.rows[1].text)
+    assert.same({}, model.rows[1].buttons)
+    assert.equals(0, model.errors)
+  end)
+end)
+
+describe("copy text", function()
+  it("copy text lists this session's errors with stacks", function()
+    local ns, fake = boot({ now = 5000, stack = "a.lua:1: in f\nb.lua:2: in g", fnVersion = "0.2.0" })
+    fake.ctl.raise("boom")
+    fake.ctl.raise("boom")
+    assert.equals("[1] boom (x2, Forevernomics 0.2.0, helper 0.1.0)\na.lua:1: in f\nb.lua:2: in g",
+                  ns.Panel.CopyText("errors", ns.Store))
+  end)
+
+  it("leaves out errors of earlier sessions", function()
+    local old = { schema = 1, records = {}, errors = {
+      { id = "10-e1", session = 10, t = 10, msg = "old", stack = "", count = 1 },
+    } }
+    local ns = boot({ now = 5000, db = old })
+    assert.equals("no errors this session", ns.Panel.CopyText("errors", ns.Store))
+  end)
+
+  it("gives the last /fn output", function()
+    local ns, fake
+    ns, fake = boot({ fnSlash = function() fake.ctl.chat("line 1"); fake.ctl.chat("line 2") end })
+    assert.equals("no /fn output this session", ns.Panel.CopyText("last", ns.Store))
+    ns.Actions.RunSlash("probe")
+    assert.equals("/fn probe -> ok\nline 1\nline 2", ns.Panel.CopyText("last", ns.Store))
+    fake.ctl.state.fnSlash = nil
+    ns.Actions.RunSlash("version")
+    assert.equals("/fn version -> error: Forevernomics is not loaded", ns.Panel.CopyText("last", ns.Store))
+  end)
+end)
+
+describe("/fnd", function()
+  local function slash(fake, msg) fake.ctl.slash.FNDEV.handler(msg) end
+
+  it("/fnd copy opens the copy box with the session summary", function()
+    local ns, fake = boot({ now = 5000 })
+    fake.ctl.fire("PLAYER_LOGIN")
+    ns.Actions.Answer("6", "264136", "can")
+    slash(fake, "copy")
+    assert.same({ table.concat({
+      "session 5000: 2 records, 0 errors",
+      'session {firstLoaded=true,fnLoaded=false,fnVersion="0.1.0",helper="0.1.0"}',
+      'answer {choice="can",row="6",subject="264136"}',
+    }, "\n") }, fake.ctl.panel.copies)
+  end)
+
+  it("writes integer keys and nested lists compactly", function()
+    local ns = boot({ now = 5000 })
+    ns.Store.Add("read", { currencies = { [3402] = "Merchant's \"Favor\"" } })
+    ns.Store.Add("slash", { args = "x", ok = true, lines = { "a\nb", "c" } })
+    assert.equals(table.concat({
+      "session 5000: 2 records, 0 errors",
+      'read {currencies={[3402]="Merchant\'s \\"Favor\\""}}',
+      'slash {args="x",lines={"a\\nb","c"},ok=true}',
+    }, "\n"), ns.Panel.CopyText("session", ns.Store))
+  end)
+
+  it("toggles the panel with the checklist model", function()
+    local _, fake = boot({ checklist = CHECKLIST })
+    slash(fake, "")
+    assert.equals(1, fake.ctl.panel.toggles)
+    assert.equals(4, #fake.ctl.panel.model.rows)
+    slash(fake, "  ")
+    assert.equals(2, fake.ctl.panel.toggles)
+  end)
+
+  it("opens the copy box with errors or the last output", function()
+    local ns, fake = boot({ now = 5000 })
+    slash(fake, "errors")
+    slash(fake, "last")
+    assert.same({ "no errors this session", "no /fn output this session" }, fake.ctl.panel.copies)
+    assert.is_table(ns.Panel)
+  end)
+
+  it("prints the usage for anything else", function()
+    local _, fake = boot()
+    slash(fake, "help")
+    assert.same({ "Forevernomics Dev: /fnd [copy | errors | last]" }, fake.ctl.printed)
+    assert.is_nil(fake.ctl.panel)
+  end)
+
+  it("runs a row's action from its button and renders again", function()
+    local ns, fake
+    ns, fake = boot({ checklist = CHECKLIST, fnSlash = function() fake.ctl.chat("v") end,
+                      currencies = { [3402] = { name = "Favor", quantity = 1 } } })
+    slash(fake, "")
+    fake.ctl.click(1, 1)
+    fake.ctl.click(2, 1)
+    fake.ctl.click(3, 2)
+    local kinds = {}
+    for _, r in ipairs(ns.Store.db.records) do kinds[#kinds + 1] = r.kind end
+    assert.same({ "slash", "read", "answer" }, kinds)
+    assert.same({ row = "6", subject = "264136", choice = "cannot" }, ns.Store.db.records[3].data)
+    assert.equals(4, fake.ctl.panel.renders)
+  end)
+
+  it("records a button error with its stack instead of throwing", function()
+    local ns, fake = boot({ checklist = CHECKLIST, stack = "click stack" })
+    slash(fake, "")
+    ns.Actions.Answer = function() error("answer broke", 0) end
+    fake.ctl.click(3, 1)
+    assert.equals("answer broke", ns.Store.db.errors[1].msg)
+    assert.equals("click stack", ns.Store.db.errors[1].stack)
+    assert.same({ "answer broke" }, fake.ctl.prevErrors)
+  end)
+end)

@@ -9,5 +9,7 @@ API.lua
 Store.lua
 Errors.lua
 Recorders.lua
+Actions.lua
+Panel.lua
 Init.lua
 Checklist.lua

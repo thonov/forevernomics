@@ -312,3 +312,168 @@ function API.GetOpenRecipes()
   end
   return { profession = profession, recipes = recipes }
 end
+
+-- Actions ------------------------------------------------------------------------------------------------------
+
+local chatHooked = false
+
+-- Post-hooks the default chat frame's AddMessage once: fn(text) for each message after it is shown. A
+-- failed install is retried by the next call. Returns true once the hook is in place.
+function API.HookChat(fn)
+  if chatHooked then return true end
+  local ok = pcall(function()
+    hooksecurefunc(DEFAULT_CHAT_FRAME, "AddMessage", function(_, text)
+      local fine, err = pcall(fn, text)
+      if not fine then API.ReportError(err) end
+    end)
+  end)
+  if ok then chatHooked = true end
+  return chatHooked
+end
+
+-- Runs /fn <args> through Forevernomics' own slash handler. ok, err.
+function API.RunFnSlash(args)
+  local handler = safe(function() return SlashCmdList.FOREVERNOMICS end)
+  if type(handler) ~= "function" then return false, "Forevernomics is not loaded" end
+  local ok, err = pcall(handler, args)
+  if ok then return true end
+  return false, safeString(err)
+end
+
+function API.GetCurrencyName(id)
+  return safe(function() return C_CurrencyInfo.GetCurrencyInfo(id).name end)
+end
+
+function API.GetFactionName(id)
+  return safe(function() return C_Reputation.GetFactionDataByID(id).name end)
+end
+
+-- Panel and copy box (in-game only: no spec drives these frames) -------------------------------------------------
+
+local PANEL_WIDTH, TEXT_WIDTH, BUTTON_WIDTH, LINE = 760, 400, 160, 22
+local BUTTONS_PER_LINE = 2
+
+local function newCopyFrame()
+  local copy = CreateFrame("Frame", "ForevernomicsDevCopy", UIParent, "BasicFrameTemplateWithInset")
+  copy:SetSize(620, 420)
+  copy:SetPoint("CENTER", 40, -40)
+  copy:SetFrameStrata("DIALOG")
+  copy:SetMovable(true)
+  copy:EnableMouse(true)
+  copy:RegisterForDrag("LeftButton")
+  copy:SetScript("OnDragStart", copy.StartMoving)
+  copy:SetScript("OnDragStop", copy.StopMovingOrSizing)
+  copy.TitleText:SetText("Forevernomics Dev: Ctrl+C to copy")
+  local scroll = CreateFrame("ScrollFrame", nil, copy, "InputScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 14, -32)
+  scroll:SetPoint("BOTTOMRIGHT", -32, 14)
+  local box = scroll.EditBox
+  box:SetMaxLetters(0)
+  box:SetAutoFocus(false)
+  box:SetWidth(560)
+  box:SetScript("OnEscapePressed", function() copy:Hide() end)
+  if scroll.CharCount then scroll.CharCount:Hide() end
+  copy.box = box
+  copy:Hide()
+  return copy
+end
+
+local function newPanelFrame()
+  local panel = CreateFrame("Frame", "ForevernomicsDevPanel", UIParent, "BasicFrameTemplateWithInset")
+  panel:SetSize(PANEL_WIDTH, 120)
+  panel:SetPoint("CENTER")
+  panel:SetFrameStrata("HIGH")
+  panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetScript("OnDragStart", panel.StartMoving)
+  panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
+  panel.texts, panel.buttons = {}, {}
+  panel.footer = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  panel.footer:SetPoint("BOTTOMLEFT", 14, 10)
+  panel:Hide()
+  return panel
+end
+
+local function textAt(panel, i)
+  local fs = panel.texts[i]
+  if not fs then
+    fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetWidth(TEXT_WIDTH)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    panel.texts[i] = fs
+  end
+  return fs
+end
+
+local function buttonAt(panel, i, onClick)
+  local b = panel.buttons[i]
+  if not b then
+    b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(BUTTON_WIDTH, LINE - 2)
+    b:SetScript("OnClick", function(self) onClick(self.action) end)
+    panel.buttons[i] = b
+  end
+  return b
+end
+
+local function renderPanel(panel, model, onClick)
+  panel.TitleText:SetText(safeString(model.title))
+  local y, nText, nButton = -30, 0, 0
+  for _, row in ipairs(model.rows or {}) do
+    nText = nText + 1
+    local fs = textAt(panel, nText)
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", 14, y - 4)
+    local note = (row.note ~= nil and row.note ~= "") and (" (" .. safeString(row.note) .. ")") or ""
+    fs:SetText(("[%s] %s %s: %s%s"):format(safeString(row.status), safeString(row.id), safeString(row.label),
+                                            safeString(row.text), note))
+    fs:Show()
+    local lines = 1
+    for j, action in ipairs(row.buttons or {}) do
+      nButton = nButton + 1
+      local b = buttonAt(panel, nButton, onClick)
+      local col, line = (j - 1) % BUTTONS_PER_LINE, math.floor((j - 1) / BUTTONS_PER_LINE)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", 14 + TEXT_WIDTH + 8 + col * (BUTTON_WIDTH + 4), y - line * LINE)
+      b:SetText(safeString(action.label))
+      b.action = action
+      b:Show()
+      lines = line + 1
+    end
+    y = y - lines * LINE
+  end
+  for i = nText + 1, #panel.texts do panel.texts[i]:Hide() end
+  for i = nButton + 1, #panel.buttons do
+    panel.buttons[i].action = nil
+    panel.buttons[i]:Hide()
+  end
+  panel.footer:SetText(("%d errors this session (/fnd errors). /fnd copy: session records"):format(model.errors or 0))
+  panel:SetHeight(-y + 36)
+end
+
+-- handlers.onClick(button) for a row button (a model button table). Returns the view, or nil when the
+-- frames could not be made. Each view method is guarded.
+function API.CreatePanel(handlers)
+  local panel = safe(newPanelFrame)
+  if not panel then return nil end
+  local copy
+  local function onClick(action)
+    local ok, err = pcall(handlers.onClick, action)
+    if not ok then API.ReportError(err) end
+  end
+  local view = {}
+  function view:Render(model) safe(function() renderPanel(panel, model, onClick) end) end
+  function view:Toggle() safe(function() panel:SetShown(not panel:IsShown()) end) end
+  function view:ShowCopy(text)
+    safe(function()
+      copy = copy or newCopyFrame()
+      copy:Show()
+      copy.box:SetText(text)
+      copy.box:SetFocus()
+      copy.box:HighlightText()
+    end)
+  end
+  return view
+end

@@ -6,27 +6,30 @@ ns.Init = Init
 
 local handlers = {} -- event -> ordered list of fn
 
+-- Runs fn(...) under xpcall. An error is stored with its stack and forwarded to the game's handler.
+local function protect(fn, ...)
+  local args, n = { ... }, select("#", ...)
+  local ok, err = xpcall(function() fn(unpack(args, 1, n)) end, function(msg)
+    return { msg = msg, stack = ns.API.Stack(2) }
+  end)
+  if not ok then
+    local msg = type(err) == "table" and err.msg or err
+    local stack = type(err) == "table" and err.stack or nil
+    -- A safe string, so an error object whose __tostring throws is still stored.
+    pcall(ns.Store.AddError, ns.API.SafeString(msg), stack or "")
+    -- Shown in game too; Errors.lua skips recording it a second time.
+    ns.forwardingError = true
+    pcall(ns.API.ReportError, msg)
+    ns.forwardingError = false
+  end
+end
+
 local function dispatch(event, ...)
   local list = handlers[event]
   if not list then return end
   local snapshot = {}
   for i, fn in ipairs(list) do snapshot[i] = fn end
-  local args, n = { ... }, select("#", ...)
-  for _, fn in ipairs(snapshot) do
-    local ok, err = xpcall(function() fn(event, unpack(args, 1, n)) end, function(msg)
-      return { msg = msg, stack = ns.API.Stack(2) }
-    end)
-    if not ok then
-      local msg = type(err) == "table" and err.msg or err
-      local stack = type(err) == "table" and err.stack or nil
-      -- A safe string, so an error object whose __tostring throws is still stored.
-      pcall(ns.Store.AddError, ns.API.SafeString(msg), stack or "")
-      -- Shown in game too; Errors.lua skips recording it a second time.
-      ns.forwardingError = true
-      pcall(ns.API.ReportError, msg)
-      ns.forwardingError = false
-    end
-  end
+  for _, fn in ipairs(snapshot) do protect(fn, event, ...) end
 end
 
 function Init.On(event, fn)
@@ -39,9 +42,50 @@ function Init.On(event, fn)
   list[#list + 1] = fn
 end
 
-function Init.Slash()
-  local records, errors = ns.Store.Since(ns.Store.Session())
-  ns.API.Print(("Forevernomics Dev: %d records, %d errors this session"):format(#records, #errors))
+local view -- the panel, made on the first /fnd that needs it
+
+local function render()
+  local _, errors = ns.Store.Since(ns.Store.Session())
+  view:Render(ns.Panel.Model(ns.Checklist, errors))
+end
+
+-- A row button: runs its action, then draws the panel again.
+local function onClick(button)
+  protect(function()
+    if type(button) ~= "table" then return end
+    local Actions = ns.Actions
+    if button.kind == "slash" then
+      Actions.RunSlash(button.args)
+    elseif button.kind == "read" then
+      Actions.Read(button.reads)
+    elseif button.kind == "answer" then
+      Actions.Answer(button.row, button.subject, button.choice)
+    end
+    render()
+  end)
+end
+
+local function ensureView()
+  if not view then view = ns.API.CreatePanel({ onClick = onClick }) end
+  if not view then ns.API.Print("Forevernomics Dev: the panel could not be created") end
+  return view
+end
+
+local COPY = { copy = "session", errors = "errors", last = "last" }
+
+-- /fnd: toggle the panel; /fnd copy | errors | last: the copy box.
+function Init.Slash(msg)
+  local cmd = tostring(msg or ""):match("^%s*(.-)%s*$"):lower()
+  if cmd == "" then
+    if ensureView() then
+      render()
+      view:Toggle()
+    end
+  elseif COPY[cmd] then
+    if ensureView() then view:ShowCopy(ns.Panel.CopyText(COPY[cmd], ns.Store)) end
+  else
+    ns.API.Print("Forevernomics Dev: /fnd [copy | errors | last]")
+  end
 end
 
 local attached = false
@@ -54,7 +98,7 @@ Init.On("ADDON_LOADED", function(_, name)
   local API = ns.API
   local db = ns.Store.Attach(API.LoadDB())
   API.StoreDB(db)
-  API.RegisterSlash(Init.Slash)
+  API.RegisterSlash(function(msg) protect(Init.Slash, msg) end)
 end)
 
 Init.On("PLAYER_LOGIN", function()

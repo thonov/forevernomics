@@ -168,3 +168,53 @@ describe("API.lua recorder reads", function()
     assert.is_nil(loadAPI(tradeSkill({ IsNPCCrafting = function() return true end })).GetOpenRecipes())
   end)
 end)
+
+describe("API.lua actions and panel", function()
+  it("returns nothing, and never throws, without the game", function()
+    local API = loadAPI()
+    assert.same({ false, "Forevernomics is not loaded" }, { API.RunFnSlash("version") })
+    assert.is_nil(API.GetCurrencyName(3402))
+    assert.is_nil(API.GetFactionName(2587))
+    assert.is_false(API.HookChat(function() end))
+    assert.is_nil(API.CreatePanel({}))
+  end)
+
+  it("runs /fn under pcall", function()
+    local got
+    local API = loadAPI({ SlashCmdList = { FOREVERNOMICS = function(args) got = args end } })
+    assert.same({ true }, { API.RunFnSlash("probe ah") })
+    assert.equals("probe ah", got)
+    local broken = loadAPI({ SlashCmdList = { FOREVERNOMICS = function() error("slash broke", 0) end } })
+    assert.same({ false, "slash broke" }, { broken.RunFnSlash("x") })
+  end)
+
+  it("reads currency and faction names", function()
+    local API = loadAPI({
+      C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 3402 then return { name = "Favor" } end end },
+      C_Reputation = { GetFactionDataByID = function(id) if id == 2587 then return { name = "DSL" } end end },
+    })
+    assert.equals("Favor", API.GetCurrencyName(3402))
+    assert.is_nil(API.GetCurrencyName(1))
+    assert.equals("DSL", API.GetFactionName(2587))
+    assert.is_nil(API.GetFactionName(2586))
+  end)
+
+  it("hooks the chat frame once and passes each message on", function()
+    local hooks, reported = {}, {}
+    local chat = {}
+    local API = loadAPI({
+      DEFAULT_CHAT_FRAME = chat,
+      hooksecurefunc = function(t, name, fn) hooks[#hooks + 1] = { t = t, name = name, fn = fn } end,
+      geterrorhandler = function() return function(msg) reported[#reported + 1] = msg end end,
+    })
+    local got = {}
+    assert.is_true(API.HookChat(function(text) got[#got + 1] = text end))
+    assert.is_true(API.HookChat(function() error("listener broke", 0) end))
+    assert.equals(1, #hooks)
+    assert.equals(chat, hooks[1].t)
+    assert.equals("AddMessage", hooks[1].name)
+    hooks[1].fn(chat, "hello", 1, 1, 1)
+    assert.same({ "hello" }, got)
+    assert.same({}, reported)
+  end)
+end)

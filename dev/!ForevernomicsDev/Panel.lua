@@ -16,11 +16,13 @@ local function str(v)
   return tostring(v)
 end
 
--- Item markers ({item:<id>}, written by ingest) in a row's texts become in-game item links: linkOf(id) ->
--- link, name, or nil while the game loads the item ("item <id>" is shown until then). When two items of one
--- row share a name, the ID follows the link in grey, so they can be told apart. Button labels get the plain
--- "[name]" instead: a link on a button is not clickable, and a click there answers the question.
-local ITEM = "{item:(%d+)}"
+-- Markers written by ingest ({item:<id>}, {currency:<id>}, {faction:<id>}) in a row's texts become what the
+-- game shows: linkOf(kind, id) -> link, name. Items and currencies get their in-game link; a faction (no link
+-- exists) its name; until the game has the data, "<kind> <id>" is shown. When two of one row share a name, the
+-- ID follows in grey, so they can be told apart. Button labels get the plain "[name]" instead: a link on a
+-- button is not clickable, and a click there answers the question.
+local MARKER = "{(%a+):(%d+)}"
+local KINDS = { item = true, currency = true, faction = true }
 local GREY = "|cff808080"
 
 local function rowTexts(row)
@@ -35,35 +37,44 @@ end
 local function linkerOf(row, linkOf)
   local found, order = {}, {}
   for _, text in ipairs(rowTexts(row)) do
-    for id in str(text):gmatch(ITEM) do
-      if not found[id] then
-        found[id] = true
-        order[#order + 1] = id
+    for kind, id in str(text):gmatch(MARKER) do
+      local key = kind .. ":" .. id
+      if KINDS[kind] and not found[key] then
+        found[key] = true
+        order[#order + 1] = { key = key, kind = kind, id = id }
       end
     end
   end
   local shown, plainText, byName, names = {}, {}, {}, {}
-  for _, id in ipairs(order) do
+  for _, m in ipairs(order) do
     local link, name
-    if linkOf then link, name = linkOf(tonumber(id)) end
+    if linkOf then link, name = linkOf(m.kind, tonumber(m.id)) end
+    local hasName = type(name) == "string" and name ~= ""
     if type(link) == "string" and link ~= "" then
-      shown[id], names[id], plainText[id] = link, str(name), "[" .. str(name) .. "]"
-      byName[names[id]] = (byName[names[id]] or 0) + 1
+      shown[m.key], plainText[m.key] = link, "[" .. (hasName and name or m.id) .. "]"
+    elseif hasName then
+      shown[m.key], plainText[m.key] = name, name
     else
-      shown[id], plainText[id] = "item " .. id, "item " .. id
+      shown[m.key] = m.kind .. " " .. m.id
+      plainText[m.key] = shown[m.key]
+    end
+    if hasName then
+      names[m.key] = name
+      byName[name] = (byName[name] or 0) + 1
     end
   end
-  for id, name in pairs(names) do
+  for key, name in pairs(names) do
     if byName[name] > 1 then
-      shown[id] = shown[id] .. " " .. GREY .. "(" .. id .. ")|r"
-      plainText[id] = plainText[id] .. " " .. GREY .. "(" .. id .. ")|r"
+      local id = GREY .. "(" .. key:match("%d+$") .. ")|r"
+      shown[key] = shown[key] .. " " .. id
+      plainText[key] = plainText[key] .. " " .. id
     end
   end
   local function link(text)
-    return (str(text):gsub(ITEM, function(id) return shown[id] end))
+    return (str(text):gsub(MARKER, function(kind, id) return shown[kind .. ":" .. id] end))
   end
   local function label(text)
-    return (str(text):gsub(ITEM, function(id) return plainText[id] end))
+    return (str(text):gsub(MARKER, function(kind, id) return plainText[kind .. ":" .. id] end))
   end
   return link, label
 end
@@ -89,6 +100,19 @@ end
 
 Panel.AUTO = "recorded automatically"
 
+-- The status tag after a row's step, coloured: done green, open yellow, to redo or check orange/red.
+Panel.STATUS_COLORS = {
+  pass = "ff20ff20", open = "ffffd100", differs = "ffff8000", unattributed = "ffff8000", ["needs you"] = "ffff2020",
+}
+
+function Panel.StatusTag(status)
+  status = str(status)
+  if status == "" then return "" end
+  local color = Panel.STATUS_COLORS[status]
+  if not color then return "[" .. status .. "]" end
+  return "|c" .. color .. "[" .. status .. "]|r"
+end
+
 -- A passive row's note says that nothing needs pressing.
 local function noteOf(row)
   local note = str(row.note)
@@ -97,10 +121,20 @@ local function noteOf(row)
   return Panel.AUTO .. "; " .. note
 end
 
--- Model(checklist, newErrors, linkOf) -> { title, errors, rows, footer }: checklist in the Checklist.lua schema
--- (or nil), newErrors this session's error entries; errors is their number. linkOf(id) -> link, name (or nil)
--- gives the item links (see linkerOf). The footer buttons open the copy box.
-function Panel.Model(checklist, newErrors, linkOf)
+-- A passed row starts collapsed, any other row open. shown[id] = { status, open } is the player's choice
+-- from the row's +/- button; it holds only while the row keeps that status, so a row the player opened
+-- collapses by itself once it passes.
+local function collapsedOf(row, shown)
+  local choice = type(shown) == "table" and shown[str(row.id)] or nil
+  if type(choice) == "table" and choice.status == str(row.status) then return not choice.open end
+  return str(row.status) == "pass"
+end
+
+-- Model(checklist, newErrors, linkOf, shown) -> { title, errors, rows, footer }: checklist in the Checklist.lua
+-- schema (or nil), newErrors this session's error entries; errors is their number. linkOf(kind, id) -> link,
+-- name (or nil) gives the links and names (see linkerOf); shown the rows the player opened or closed (see
+-- collapsedOf). The footer buttons open the copy box; a row's toggle button opens or closes it.
+function Panel.Model(checklist, newErrors, linkOf, shown)
   local n = #list(newErrors)
   local model = { errors = n, rows = {}, footer = {
     { label = n .. " errors", kind = "copy", which = "errors" },
@@ -109,16 +143,22 @@ function Panel.Model(checklist, newErrors, linkOf)
   } }
   if type(checklist) ~= "table" or type(checklist.rows) ~= "table" then
     model.title = "Forevernomics Dev"
-    model.rows[1] = { id = "", label = "No checklist", text = Panel.HINT, status = "", note = "", buttons = {} }
+    model.rows[1] = { id = "", label = "No checklist", text = Panel.HINT, status = "", statusTag = "",
+                      note = "", buttons = {} }
     return model
   end
   model.title = ("Forevernomics Dev: %s (data %s)"):format(str(checklist.milestone), str(checklist.dataBuild))
   for _, row in ipairs(checklist.rows) do
     if type(row) == "table" then
       local link, label = linkerOf(row, linkOf)
+      local collapsed = collapsedOf(row, shown)
       model.rows[#model.rows + 1] = { id = str(row.id), label = str(row.label), text = link(row.text),
-                                      status = str(row.status), note = link(noteOf(row)),
-                                      buttons = buttonsOf(row, link, label), auto = row.action == "passive" or nil }
+                                      status = str(row.status), statusTag = Panel.StatusTag(row.status),
+                                      note = link(noteOf(row)),
+                                      buttons = buttonsOf(row, link, label), auto = row.action == "passive" or nil,
+                                      collapsed = collapsed,
+                                      toggle = { label = collapsed and "+" or "-", kind = "toggle", row = str(row.id),
+                                                 status = str(row.status), open = collapsed } }
     end
   end
   return model

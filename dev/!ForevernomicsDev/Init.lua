@@ -52,16 +52,26 @@ end
 -- Items the last render showed without a link (not loaded yet): their GET_ITEM_INFO_RECEIVED draws again.
 local waiting, redrawQueued = {}, false
 
-local function linkOf(id)
-  local link, name = ns.API.ItemLink(id)
-  if not link then waiting[id] = true end
-  return link, name
+local function linkOf(kind, id)
+  local API = ns.API
+  if kind == "item" then
+    local link, name = API.ItemLink(id)
+    if not link then waiting[id] = true end
+    return link, name
+  elseif kind == "currency" then
+    return API.CurrencyLink(id), API.GetCurrencyName(id)
+  elseif kind == "faction" then
+    return nil, API.GetFactionName(id)
+  end
 end
+
+-- Rows the player opened or closed with their +/- button: [row id] = { status, open } (see Panel.Model).
+local shown = {}
 
 local function render()
   local _, errors = ns.Store.Since(ns.Store.Session())
   waiting = {}
-  view:Render(ns.Panel.Model(ns.Checklist, errors, linkOf))
+  view:Render(ns.Panel.Model(ns.Checklist, errors, linkOf, shown))
 end
 
 -- A panel button: a footer button opens the copy box; a row button runs its action, then the panel is
@@ -79,6 +89,8 @@ local function onClick(button)
       Actions.Read(button.reads)
     elseif button.kind == "answer" then
       Actions.Answer(button.row, button.subject, button.choice)
+    elseif button.kind == "toggle" then
+      shown[button.row] = { status = button.status, open = button.open }
     end
     render()
   end)

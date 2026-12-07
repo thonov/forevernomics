@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from gendata.model import GenError
 
-from .model import _int, as_list
+from .model import _int, as_list, item
 
 
 @dataclass(frozen=True)
@@ -163,7 +163,7 @@ def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
         wid = ids.writ_quests[q]
         for i in sorted(w.items):
             if i in ids.writs and i != wid:
-                return Mixed(f"writ {i} does not match quest {q}")
+                return Mixed(f"writ {item(i)} does not match quest {q}")
         if w.favor:
             return None
         allowed = {wid: -1}
@@ -176,8 +176,8 @@ def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
     else:
         return None
     if wid in ids.writ_items:
-        item, qty = ids.writ_items[wid]
-        allowed[item] = -qty
+        req, qty = ids.writ_items[wid]
+        allowed[req] = -qty
     pouches = [i for i in w.items if i in ids.pouches]
     if len(pouches) != 1 or w.items[pouches[0]] != 1 or w.rep <= 0:
         return None
@@ -192,7 +192,7 @@ def _mixed_reason(w: Window, ids: Ids) -> str | None:
     touched = [(i, k) for i, k in touched if k is not None]
     if not touched:
         return None
-    parts = [f"{k} {i} {w.items[i]:+d}" for i, k in touched]
+    parts = [f"{k} {item(i)} {w.items[i]:+d}" for i, k in touched]
     burst = max((abs(w.items[i]) for i, k in touched if k in ("sealed", "pouch")), default=0)
     reason = ", ".join(parts)
     if burst >= 2:

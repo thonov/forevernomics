@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 Status = Literal["pass", "differs", "open", "unattributed", "needs you"]
 STATUSES: tuple[Status, ...] = ("pass", "differs", "open", "unattributed", "needs you")
 
-_ITEM = re.compile(r"\{item:(\d+)\}")
+_MARKER = re.compile(r"\{(?:item|currency|faction):(\d+)\}")
 
 
 def item(item_id: int | str) -> str:
@@ -21,9 +21,19 @@ def item(item_id: int | str) -> str:
     return f"{{item:{int(item_id)}}}"
 
 
+def currency(currency_id: int | str) -> str:
+    """A currency in helper text: the helper shows the in-game currency link."""
+    return f"{{currency:{int(currency_id)}}}"
+
+
+def faction(faction_id: int | str) -> str:
+    """A faction in helper text: the helper shows the faction's in-game name (factions have no links)."""
+    return f"{{faction:{int(faction_id)}}}"
+
+
 def plain(text: str) -> str:
-    """Helper text with each item() marker replaced by the item ID."""
-    return _ITEM.sub(r"\1", text)
+    """Helper text with each item(), currency() and faction() marker replaced by the ID."""
+    return _MARKER.sub(r"\1", text)
 
 
 # strongest first

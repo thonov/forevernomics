@@ -194,6 +194,7 @@ function FakeDevAPI.new(state)
   end
   function fake.GetCurrencyName(id) return s.currencies[id] and s.currencies[id].name end
   function fake.GetFactionName(id) return s.factions[id] and s.factions[id].name end
+  function fake.CurrencyLink(id) return s.currencies[id] and s.currencies[id].link end
 
   -- The panel: ctl.panel = { handlers, model, renders, toggles, copies } once created.
   function fake.CreatePanel(handlers)

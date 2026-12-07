@@ -384,6 +384,11 @@ function API.GetCurrencyName(id)
   return safe(function() return C_CurrencyInfo.GetCurrencyInfo(id).name end)
 end
 
+function API.CurrencyLink(id)
+  local link = safe(function() return C_CurrencyInfo.GetCurrencyLink(id, 0) end)
+  if type(link) == "string" and link ~= "" then return link end
+end
+
 function API.GetFactionName(id)
   return safe(function() return C_Reputation.GetFactionDataByID(id).name end)
 end
@@ -392,6 +397,7 @@ end
 
 local PANEL_W, PANEL_H, CONTENT_W, LINE, GAP = 800, 560, 740, 22, 4
 local BUTTON_PAD, BUTTON_MIN = 24, 60
+local TOGGLE_W = 22
 local PANEL_NAME, COPY_NAME = "ForevernomicsDevPanel", "ForevernomicsDevCopy"
 
 -- Escape closes a frame listed in UISpecialFrames.
@@ -490,6 +496,7 @@ end
 local function placeButton(b, action, text, point, x, y)
   b:SetText(safeString(text))
   local width = math.max(BUTTON_MIN, b:GetFontString():GetStringWidth() + BUTTON_PAD)
+  if action.kind == "toggle" then width = TOGGLE_W end
   b:SetSize(width, LINE - 2)
   b:ClearAllPoints()
   b:SetPoint(point, x, y)
@@ -505,27 +512,42 @@ local function hideRest(pool, from)
   end
 end
 
--- Row layout: the wrapped "<id> <label>: <text>", a wrapped "[status] note" line, then the buttons: an
+-- Row layout: a +/- button that shows or hides the row, then the wrapped "<id> <label>: <text> [status]"
+-- (collapsed: "<id> <label> [status]" and nothing more), a wrapped note line, then the buttons: an
 -- answer row gets one line per question (its label, then a button per choice), other rows one line.
 local function renderPanel(panel, model, onClick)
   panel.TitleText:SetText(safeString(model.title))
   local content = panel.content
   local y, nWrapped, nLabel, nButton = -4, 0, 0, 0
-  local function wrapped(text)
+  local function wrapped(text, x, minHeight)
+    x = x or 0
     nWrapped = nWrapped + 1
     local fs = fontAt(panel.wrapped, content, nWrapped, true)
+    fs:SetWidth(CONTENT_W - x)
     fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", 0, y)
+    fs:SetPoint("TOPLEFT", x, y)
     fs:SetText(text)
     fs:Show()
-    y = y - fs:GetStringHeight() - GAP
+    y = y - math.max(fs:GetStringHeight(), minHeight or 0) - GAP
   end
   for _, row in ipairs(model.rows or {}) do
-    wrapped(("%s %s: %s"):format(safeString(row.id), safeString(row.label), safeString(row.text)))
-    local note = (row.note ~= nil and row.note ~= "") and (" " .. safeString(row.note)) or ""
-    wrapped(("    [%s]%s"):format(safeString(row.status), note))
+    local tag = (row.statusTag ~= nil and row.statusTag ~= "") and (" " .. safeString(row.statusTag)) or ""
+    local x0 = 0
+    if row.toggle then
+      nButton = nButton + 1
+      local b = buttonAt(panel.buttons, content, nButton, onClick)
+      x0 = placeButton(b, row.toggle, row.toggle.label, "TOPLEFT", 0, y + 4) + GAP
+    end
+    local head
+    if row.collapsed then
+      head = ("%s %s%s"):format(safeString(row.id), safeString(row.label), tag)
+    else
+      head = ("%s %s: %s%s"):format(safeString(row.id), safeString(row.label), safeString(row.text), tag)
+    end
+    wrapped(head, x0, row.toggle and (LINE - 6) or 0)
+    if not row.collapsed and row.note ~= nil and row.note ~= "" then wrapped("    " .. safeString(row.note)) end
     local x, lineQuestion, onLine = 16, nil, false
-    for _, action in ipairs(row.buttons or {}) do
+    for _, action in ipairs(row.collapsed and {} or row.buttons or {}) do
       local text = action.label
       if action.question ~= nil then
         text = action.choiceLabel

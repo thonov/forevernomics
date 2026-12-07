@@ -6,7 +6,7 @@ from devwatch_util import error, record
 from gendata.checks import m1
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, Editor, HandValue, Measured, current
-from gendata.ingest.model import Verdict, item, plain
+from gendata.ingest.model import Verdict, currency, faction, item, plain
 
 B = "1.60.1.fixture"
 OPTS = [{"item": 7911, "qty": 10}, {"item": 10620, "qty": 20}, {"item": 11370, "qty": 20}]   # fixture override value
@@ -82,6 +82,8 @@ def test_helper_texts_link_items_instead_of_ids():
 def test_plain_turns_item_markers_back_into_ids():
     assert item(3372) == "{item:3372}"
     assert plain("writs {item:264136}, {item:264139} disagree; Vendor.3372") == "writs 264136, 264139 disagree; Vendor.3372"
+    assert currency(3402) == "{currency:3402}" and faction(2587) == "{faction:2587}"
+    assert plain("{currency:3402} is Favor, {faction:2587} is Horde, {other:1}") == "3402 is Favor, 2587 is Horde, {other:1}"
 
 
 def test_task6_rows_open_without_records(ingest_env):
@@ -469,6 +471,7 @@ def test_names_confirm_own_faction_only(ingest_env):
     assert {(e.path, e.value) for e in v.edits} == {("Rewards.currency.favorCurrency", 3402),
                                                     ("Rewards.currency.hordeFaction", 2587)}
     assert any("2586" in c for c in v.carried)
+    assert v.note == "{currency:3402} is the Favor currency, {faction:2587} is the Horde faction"
 
 
 def test_names_wrong_name_needs_you(ingest_env):

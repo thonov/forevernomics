@@ -356,3 +356,14 @@ def test_ore_answer_changed_after_an_ingest_says_how_to_redo(ingest_env):
     code, report = run_ingest(ingest_env, "m1")
     assert re.search(r"^NEEDS YOU +4 +Ore fill: .*revert the Crates\.248697\.options line in Data/Overrides\.lua "
                      r"and delete its entry from applied\.json$", report, re.M)
+
+
+def test_markers_never_reach_the_checklist_markdown():
+    from types import SimpleNamespace
+    rows = (Row("9a-c", "First crate", "x", "E", Action("passive"), None),)
+    v = Verdict("open", "{item:1}", evidence=["sealed {item:248767} -1, {currency:3402}"],
+                findings=["{faction:2587} found"], carried=["M1 follow-up: {item:280179}"])
+    blocks = run_mod._blocks(SimpleNamespace(ROWS=rows), {"9a-c": v}, {})
+    text = "\n".join(line for lines in blocks.values() for line in lines)
+    assert "9a-c: sealed 248767 -1, 3402" in text and "- 2587 found" in text and "- M1 follow-up: 280179" in text
+    assert "{item:" not in text and "{currency:" not in text and "{faction:" not in text

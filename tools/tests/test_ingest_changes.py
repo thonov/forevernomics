@@ -43,7 +43,7 @@ def test_classify_more_cases(ingest_env):
     assert isinstance(classify(H(ch({"284585": 1}, rep={"2587": 125}, favor=5, quests=[94289])), ids), Mixed)
     # another writ moves in a writ window
     v = classify(H(ch({"284585": 1, "264011": -1}, rep={"2587": 125}, quests=[94289])), ids)
-    assert v == Mixed("writ 264011 does not match quest 94289")
+    assert v == Mixed("writ {item:264011} does not match quest 94289")
     assert classify(H(ch({"262902": -1, "248690": -1, "262917": 1})), ids) == ReceiptUse()
     assert classify(H(ch({"262917": -1}, rep={"2587": 50}, diplomat=True)), ids) == Container(50, True)
     # a turn-in at a merchant (the receipt vendor window) is not a turn-in
@@ -66,10 +66,10 @@ def test_mixed_reason_names_items_and_bursts(ingest_env):
     ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
     v = classify(H(ch({"284585": -2}, money=15000)), ids)
     assert isinstance(v, Mixed)
-    assert v.reason == "pouch 284585 -2, 2 at once: space them at least 3 seconds apart"
-    assert "pouch 284585 -2" in v.reason and "2 at once: space them at least 3 seconds apart" in v.reason
+    assert v.reason == "pouch {item:284585} -2, 2 at once: space them at least 3 seconds apart"
+    assert "pouch {item:284585} -2" in v.reason and "2 at once: space them at least 3 seconds apart" in v.reason
     v = classify(H(ch({"248767": -1, "262902": 1}, favor=-15)), ids)
-    assert "sealed 248767 -1" in v.reason and "receipt 262902 +1" in v.reason and "at once" not in v.reason
+    assert "sealed {item:248767} -1" in v.reason and "receipt {item:262902} +1" in v.reason and "at once" not in v.reason
 
 
 def test_ids_from_tables(ingest_env):

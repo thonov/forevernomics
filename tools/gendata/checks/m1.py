@@ -15,7 +15,7 @@ from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, R
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
-from gendata.ingest.model import Action, Choice, Question, Row, Verdict, _int, as_list, combine, item
+from gendata.ingest.model import Action, Choice, Question, Row, Verdict, _int, as_list, combine, currency, faction, item
 from gendata.model import GenError
 
 ORE_CRATE = 248697
@@ -469,11 +469,13 @@ def _names(ctx: Context) -> Verdict:
     if own is not None and isinstance(cname, str) and "Favor" in cname and fname == FACTION_NAMES[own]:
         b = ctx.build
         key = "hordeFaction" if f == "Horde" else "allianceFaction"
-        return Verdict("pass", f"currency {FAVOR} is {cname}, faction {own} is {fname}", carried=carried,
+        return Verdict("pass", f"{currency(FAVOR)} is the Favor currency, {faction(own)} is the {f} faction",
+                       carried=carried,
                        edits=[Measured("Rewards.currency.favorCurrency", FAVOR,
                                        f"read in game {b}: currency {FAVOR} is {cname}"),
                               Measured(f"Rewards.currency.{key}", own, f"read in game {b}: faction {own} is {fname}")])
-    return Verdict("needs you", f"read on {f}: currency {FAVOR} is {cname}, faction {own} is {fname}; expected "
+    return Verdict("needs you", f"read on {f}: {currency(FAVOR)} reads {cname}, "
+                                f"{faction(own) if own is not None else 'faction ' + str(own)} reads {fname}; expected "
                                 f"a Favor currency and {FACTION_NAMES.get(own, 'a known faction')}", carried=carried)
 
 
@@ -511,7 +513,7 @@ def _events(ctx: Context) -> tuple[Ids, list[tuple[dict, Any]]]:
 def _window_line(rec: dict, ev: Any, i: Ids) -> str:
     w = window(rec, i)
     parts = [ev.reason] if isinstance(ev, Mixed) else []
-    parts.append("items " + (", ".join(f"{k}:{w.items[k]}" for k in sorted(w.items)) or "none"))
+    parts.append("items " + (", ".join(f"{item(k)}:{w.items[k]}" for k in sorted(w.items)) or "none"))
     if w.quests:
         parts.append("quests " + ", ".join(str(q) for q in w.quests))
     return f"{rec['t']}: " + ", ".join(parts)
@@ -643,7 +645,7 @@ def _writ_pouches(ctx: Context, events: list) -> tuple[dict[str, dict[int, int]]
             if tier in TIERS:
                 per_tier.setdefault(tier, {}).setdefault(ev.pouch, ev.writ)
             else:
-                text = f"writ {ev.writ} has no tier in Data/Writs.lua"
+                text = f"writ {item(ev.writ)} has no tier in Data/Writs.lua"
                 if text not in untiered:
                     untiered.append(text)
     return per_tier, untiered

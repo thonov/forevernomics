@@ -32,6 +32,8 @@ describe("panel model", function()
     assert.equals(4, #model.rows)
     local r = model.rows[1]
     assert.same({ id = "2", label = "Version", text = "Press Run", status = "pass", note = "ok",
+                  statusTag = "|cff20ff20[pass]|r", collapsed = true,
+                  toggle = { label = "+", kind = "toggle", row = "2", status = "pass", open = true },
                   buttons = { { label = "Run", kind = "slash", args = "version" } } }, r)
     assert.same({ { label = "Read", kind = "read", reads = READS } }, model.rows[2].buttons)
     assert.same({
@@ -52,7 +54,10 @@ describe("panel model", function()
       [11099] = { "|cffffffff|Hitem:11099::|h[Dark Iron Ore]|h|r", "Dark Iron Ore" },
       [248697] = { "|cff1eff00|Hitem:248697::|h[Waylaid Crate]|h|r", "Waylaid Crate" },
     }
-    local function linkOf(id) return links[id][1], links[id][2] end
+    local function linkOf(kind, id)
+      assert.equals("item", kind)
+      return links[id][1], links[id][2]
+    end
     local checklist = { milestone = "m1", dataBuild = "b", rows = {
       { id = "4", label = "Ore fill", text = "Hold {item:11370} and {item:11099}", action = "answer",
         status = "open", note = "crate {item:248697}",
@@ -68,6 +73,43 @@ describe("panel model", function()
     assert.same({ label = "[Waylaid Crate]: Only [Dark Iron Ore] |cff808080(11370)|r fills it", kind = "answer",
                   row = "4", subject = "248697", choice = "only-11370", question = links[248697][1],
                   choiceLabel = "Only [Dark Iron Ore] |cff808080(11370)|r fills it" }, row.buttons[1])
+  end)
+
+  it("shows currencies as links and factions by name", function()
+    local ns = dev.boot()
+    local checklist = { rows = { { id = "9a-d", label = "Names", action = "read", status = "pass",
+                                   text = "Press Read", note = "{currency:3402} is Favor, {faction:2587} is Horde" } } }
+    local function linkOf(kind, id)
+      if kind == "currency" then return "|Hcurrency:" .. id .. "|h[Favor]|h", "Favor" end
+      return nil, "Durotar Supply and Logistics"
+    end
+    assert.equals("|Hcurrency:3402|h[Favor]|h is Favor, Durotar Supply and Logistics is Horde",
+                  ns.Panel.Model(checklist, {}, linkOf).rows[1].note)
+    assert.equals("currency 3402 is Favor, faction 2587 is Horde", ns.Panel.Model(checklist, {}).rows[1].note)
+  end)
+
+  it("colours the status tag", function()
+    local ns = dev.boot()
+    assert.equals("|cff20ff20[pass]|r", ns.Panel.StatusTag("pass"))
+    assert.equals("|cffffd100[open]|r", ns.Panel.StatusTag("open"))
+    assert.equals("|cffff2020[needs you]|r", ns.Panel.StatusTag("needs you"))
+    assert.equals("|cffff8000[differs]|r", ns.Panel.StatusTag("differs"))
+    assert.equals("[odd]", ns.Panel.StatusTag("odd"))
+    assert.equals("", ns.Panel.StatusTag(nil))
+  end)
+
+  it("collapses passed rows; the player's choice holds while the status stays", function()
+    local ns = dev.boot()
+    local function rows(shown)
+      local out = {}
+      for _, r in ipairs(ns.Panel.Model(CHECKLIST, {}, nil, shown).rows) do out[#out + 1] = r.collapsed end
+      return out
+    end
+    assert.same({ true, false, false, false }, rows())
+    assert.same({ false, false, true, false },
+                rows({ ["2"] = { status = "pass", open = true }, ["6"] = { status = "needs you", open = false } }))
+    -- a choice made under another status no longer holds: the row follows its status again
+    assert.same({ true, false, false, false }, rows({ ["2"] = { status = "open", open = true } }))
   end)
 
   it("shows item <id> while the game loads the item", function()
@@ -188,6 +230,17 @@ describe("/fnd", function()
     assert.equals(4, #fake.ctl.panel.model.rows)
     slash(fake, "  ")
     assert.equals(2, fake.ctl.panel.toggles)
+  end)
+
+  it("opens and closes a row with its toggle button", function()
+    local _, fake = boot({ checklist = CHECKLIST })
+    slash(fake, "")
+    assert.is_true(fake.ctl.panel.model.rows[1].collapsed)
+    fake.ctl.panel.handlers.onClick(fake.ctl.panel.model.rows[1].toggle)
+    assert.is_false(fake.ctl.panel.model.rows[1].collapsed)
+    assert.equals("-", fake.ctl.panel.model.rows[1].toggle.label)
+    fake.ctl.panel.handlers.onClick(fake.ctl.panel.model.rows[1].toggle)
+    assert.is_true(fake.ctl.panel.model.rows[1].collapsed)
   end)
 
   it("draws the panel again once a waited item has loaded", function()

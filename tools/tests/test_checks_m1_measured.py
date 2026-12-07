@@ -114,7 +114,7 @@ def test_mixed_and_other_windows_explained(ingest_env):
     v = judge("9.7", recs, ingest_env)
     assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}   # combine: pass outranks unattributed
     assert judge("9.7", recs[3:4], ingest_env).status == "unattributed"
-    assert "1030: sealed 248767 -1, items 2840:3, 248767:-1" in v.note
+    assert "1030: sealed {item:248767} -1, items {item:2840}:3, {item:248767}:-1" in v.note
     assert "1040: items none" in v.note
     # a rep-only window and a Shipping Label window are not reported
     v = judge("9.7", [change(t=1040, rep={"2587": 10}), change({"280179": -1}, t=1050, favor=50)], ingest_env)
@@ -135,7 +135,8 @@ def test_pouch_ids_measured_and_conflict(ingest_env):
 def test_mixed_pouch_gain_is_unattributed(ingest_env):
     v = judge("9a-a", [change({"284585": 1, "264011": -1}, t=900, rep={"2587": 125}, quests=[94289])], ingest_env)
     assert v.status == "unattributed" and v.edits == []
-    assert "900: writ 264011 does not match quest 94289, items 264011:-1, 284585:1, quests 94289" in v.note
+    assert ("900: writ {item:264011} does not match quest 94289, items {item:264011}:-1, {item:284585}:1, "
+            "quests 94289") in v.note
 
 
 # -- 9.11 ----------------------------------------------------------------------------------------------------

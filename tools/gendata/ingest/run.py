@@ -112,7 +112,7 @@ def _blocks(mod, verdicts: dict[str, Verdict], ledger: dict[str, dict]) -> dict[
             continue
         if row.section not in by_letter:
             raise GenError(f"row {row.id}: section {row.section} has no evidence block")
-        by_letter[row.section] += [f"{row.id}: {line}" for line in v.evidence]
+        by_letter[row.section] += [f"{row.id}: {plain(line)}" for line in v.evidence]
     blocks = {f"evidence-{x}": ["```", *_dedup(lines), "```"] for x, lines in by_letter.items()}
 
     order = {r.id: i for i, r in enumerate(mod.ROWS)}
@@ -126,8 +126,8 @@ def _blocks(mod, verdicts: dict[str, Verdict], ledger: dict[str, dict]) -> dict[
     for row in mod.ROWS:
         v = verdicts.get(row.id)
         if v is not None:
-            findings += [f"- {t}" for t in v.findings]
-            carried += [f"- {t}" for t in v.carried]
+            findings += [f"- {plain(t)}" for t in v.findings]
+            carried += [f"- {plain(t)}" for t in v.carried]
     for row in mod.ROWS:
         status = _status(verdicts, row.id)
         v = verdicts.get(row.id)

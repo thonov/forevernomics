@@ -45,6 +45,38 @@ describe("panel model", function()
     assert.is_true(model.rows[4].auto)
   end)
 
+  it("shows item markers as the game's item links, with the ID only when two share a name", function()
+    local ns = dev.boot()
+    local links = {
+      [11370] = { "|cffffffff|Hitem:11370::|h[Dark Iron Ore]|h|r", "Dark Iron Ore" },
+      [11099] = { "|cffffffff|Hitem:11099::|h[Dark Iron Ore]|h|r", "Dark Iron Ore" },
+      [248697] = { "|cff1eff00|Hitem:248697::|h[Waylaid Crate]|h|r", "Waylaid Crate" },
+    }
+    local function linkOf(id) return links[id][1], links[id][2] end
+    local checklist = { milestone = "m1", dataBuild = "b", rows = {
+      { id = "4", label = "Ore fill", text = "Hold {item:11370} and {item:11099}", action = "answer",
+        status = "open", note = "crate {item:248697}",
+        questions = { { subject = "248697", label = "{item:248697}",
+                        choices = { { key = "only-11370", label = "Only {item:11370} fills it" } } } } },
+    } }
+    local row = ns.Panel.Model(checklist, {}, linkOf).rows[1]
+    local ore1 = links[11370][1] .. " |cff808080(11370)|r"
+    local ore2 = links[11099][1] .. " |cff808080(11099)|r"
+    assert.equals("Hold " .. ore1 .. " and " .. ore2, row.text)
+    assert.equals("crate " .. links[248697][1], row.note)
+    -- a button shows the plain name: a link there could not be clicked
+    assert.same({ label = "[Waylaid Crate]: Only [Dark Iron Ore] |cff808080(11370)|r fills it", kind = "answer",
+                  row = "4", subject = "248697", choice = "only-11370", question = links[248697][1],
+                  choiceLabel = "Only [Dark Iron Ore] |cff808080(11370)|r fills it" }, row.buttons[1])
+  end)
+
+  it("shows item <id> while the game loads the item", function()
+    local ns = dev.boot()
+    local checklist = { rows = { { id = "8", label = "Vial", text = "sells {item:3372}", action = "passive" } } }
+    assert.equals("sells item 3372", ns.Panel.Model(checklist, {}, function() return nil end).rows[1].text)
+    assert.equals("sells item 3372", ns.Panel.Model(checklist, {}).rows[1].text)
+  end)
+
   it("has footer buttons that open the copy box, with the error count", function()
     local ns = dev.boot()
     assert.same({
@@ -156,6 +188,28 @@ describe("/fnd", function()
     assert.equals(4, #fake.ctl.panel.model.rows)
     slash(fake, "  ")
     assert.equals(2, fake.ctl.panel.toggles)
+  end)
+
+  it("draws the panel again once a waited item has loaded", function()
+    local list = { rows = { { id = "8", label = "Vial", text = "sells {item:3372}", action = "passive" } } }
+    local _, fake = boot({ checklist = list })
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- no panel yet: nothing to draw
+    slash(fake, "")
+    assert.equals("sells item 3372", fake.ctl.panel.model.rows[1].text)
+    assert.same({ 3372 }, fake.ctl.itemRequests)
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 999, true)    -- an item the panel does not show
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, false)  -- a failed load: no redraw, so no request loop
+    fake.ctl.advance(1)
+    assert.equals(1, fake.ctl.panel.renders)
+    fake.ctl.state.itemInfo[3372] = { name = "Leaded Vial", link = "|Hitem:3372|h[Leaded Vial]|h" }
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- queued once
+    fake.ctl.advance(1)
+    assert.equals(2, fake.ctl.panel.renders)
+    assert.equals("sells |Hitem:3372|h[Leaded Vial]|h", fake.ctl.panel.model.rows[1].text)
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- shown now: nothing waits
+    fake.ctl.advance(1)
+    assert.equals(2, fake.ctl.panel.renders)
   end)
 
   it("opens the copy box with errors or the last output", function()

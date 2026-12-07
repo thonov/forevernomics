@@ -1,11 +1,12 @@
 import json
+import re
 
 from devwatch_util import error, record
 
 from gendata.checks import m1
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, Editor, HandValue, Measured, current
-from gendata.ingest.model import Verdict
+from gendata.ingest.model import Verdict, item, plain
 
 B = "1.60.1.fixture"
 OPTS = [{"item": 7911, "qty": 10}, {"item": 10620, "qty": 20}, {"item": 11370, "qty": 20}]   # fixture override value
@@ -55,12 +56,32 @@ def test_rows_in_order_with_actions():
     assert rows["2"].action.kind == "slash" and rows["2"].action.args == "version"
     assert rows["3"].action.args == "probe"
     q = rows["4"].action.questions
-    assert [(x.subject, x.label) for x in q] == [("248697", "Artisan Ore crate 248697")]
+    assert [(x.subject, x.label) for x in q] == [("248697", "{item:248697}")]
     assert [c.key for c in q[0].choices] == ["only-11370", "both", "only-11099"]
+    assert [c.label for c in q[0].choices] == ["Only {item:11370} fills it", "{item:11099} fills it too",
+                                               "Only {item:11099} fills it"]
     assert [x.subject for x in rows["6"].action.questions] == ["264136", "264139", "264156", "264159"]
+    assert [x.label for x in rows["6"].action.questions] == ["{item:264136}", "{item:264139}", "{item:264156}",
+                                                              "{item:264159}"]
     assert rows["9a-d"].action.reads == (("currency", 3402), ("faction", 2586), ("faction", 2587))
     assert [rows[i].section for i in ("1", "3", "5a", "7", "9.3", "10")] == ["A", "B", "C", "D", "E", "F"]
     assert m1.MD_PARENTS == {"9": ("9.3", "9.7", "9.11")}
+
+
+def test_helper_texts_link_items_instead_of_ids():
+    rows = {r.id: r for r in m1.ROWS}
+    assert rows["4"].text == ("Hold 20 each of {item:11370} and {item:11099}, open the fill of {item:248697}, "
+                              "click what filled it")
+    assert rows["8"].text == "Open a vendor that sells {item:3372}"
+    assert "{item:284584}, {item:284585}, {item:284586}" in rows["9.11"].text
+    assert rows["9a-b"].text.startswith("Buy {item:262902}, use it on an empty crate, turn in {item:262917};")
+    for r in m1.ROWS:   # every item ID in a helper text is a marker
+        assert not re.search(r"(?<!item:)\b\d{4,}\b", r.text), r.id
+
+
+def test_plain_turns_item_markers_back_into_ids():
+    assert item(3372) == "{item:3372}"
+    assert plain("writs {item:264136}, {item:264139} disagree; Vendor.3372") == "writs 264136, 264139 disagree; Vendor.3372"
 
 
 def test_task6_rows_open_without_records(ingest_env):

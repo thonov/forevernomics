@@ -250,6 +250,8 @@ def test_dropped_edit_after_finish_error_needs_you(ingest_env, monkeypatch):
     code, report = run_ingest(ingest_env, "m1")
     assert code == 3 and "BUILD failed: boom" in report
     assert re.search(r"^NEEDS YOU +8 +Leaded Vial: .*Vendor\.3372\.price: dropped for the test$", report, re.M)
+    # the report shows item IDs, not the helper's item markers
+    assert re.search(r"^NEEDS YOU +8 +Leaded Vial: 3372: ", report, re.M) and "{item:" not in report
 
 
 def test_rebuild_with_problems_writes_no_data(ingest_env, monkeypatch):

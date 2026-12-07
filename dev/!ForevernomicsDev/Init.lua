@@ -49,9 +49,19 @@ local function copyText(which)
   return ns.Panel.CopyText(which, ns.Store, ns.Actions.last)
 end
 
+-- Items the last render showed without a link (not loaded yet): their GET_ITEM_INFO_RECEIVED draws again.
+local waiting, redrawQueued = {}, false
+
+local function linkOf(id)
+  local link, name = ns.API.ItemLink(id)
+  if not link then waiting[id] = true end
+  return link, name
+end
+
 local function render()
   local _, errors = ns.Store.Since(ns.Store.Session())
-  view:Render(ns.Panel.Model(ns.Checklist, errors))
+  waiting = {}
+  view:Render(ns.Panel.Model(ns.Checklist, errors, linkOf))
 end
 
 -- A panel button: a footer button opens the copy box; a row button runs its action, then the panel is
@@ -82,6 +92,17 @@ local function ensureView()
   if not view then ns.API.Print("Forevernomics Dev: the panel could not be created") end
   return view
 end
+
+-- Several items load at once: one redraw shortly after the first of them. A failed load (no such item)
+-- draws nothing, so it is not requested again in a loop.
+Init.On("GET_ITEM_INFO_RECEIVED", function(_, id, success)
+  if success ~= true or not view or redrawQueued or not waiting[tonumber(id)] then return end
+  redrawQueued = true
+  ns.API.After(0.2, function()
+    redrawQueued = false
+    protect(render)
+  end)
+end)
 
 local COPY = { copy = "session", errors = "errors", last = "last" }
 

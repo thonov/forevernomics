@@ -21,6 +21,7 @@ local function defaults()
     currencies = {}, -- [id] = { name, quantity }
     factions = {}, -- [id] = { name, reaction, standing }
     items = {}, -- [itemID] = bag count
+    itemInfo = {}, -- [itemID] = { name, link } once the client has loaded the item
     spells = {}, -- [spellID] = true when known
     location = {}, -- { map, mapName, zone, realZone, subZone }
     invoices = {}, -- GetInvoices() entries (invoice mails only, as GetInboxInvoiceInfo reads them)
@@ -137,6 +138,13 @@ function FakeDevAPI.new(state)
   function fake.GetCurrency(id) return deepCopy(s.currencies[id]) end
   function fake.GetFaction(id) return deepCopy(s.factions[id]) end
   function fake.GetItemCount(id) return s.items[id] or 0 end
+  ctl.itemRequests = {}
+  function fake.ItemLink(id)
+    local info = s.itemInfo[id]
+    if info then return info.link, info.name end
+    ctl.itemRequests[#ctl.itemRequests + 1] = id
+    return nil
+  end
   function fake.IsSpellKnown(id) return s.spells[id] == true end
   function fake.GetAHLocation() return deepCopy(s.location) end
   local postHooks = {}

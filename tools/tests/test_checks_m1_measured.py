@@ -85,7 +85,7 @@ def test_disagreeing_turnins_need_you(ingest_env):
 def test_turnin_without_fill_is_unattributed(ingest_env):
     v = judge("9.7", [turnin(15, 1010), turnin(15, 1020)], ingest_env)
     assert v.status == "unattributed" and v.edits == []
-    assert "sealed 248767 was never seen being filled" in v.note
+    assert "sealed {item:248767} was never seen being filled" in v.note
     assert v.findings and all("248767" in f and "15" in f for f in v.findings)
 
 
@@ -187,7 +187,7 @@ def test_writ_observation_overrides_the_hand_pouch_mapping(ingest_env):
     (e,) = v.edits
     assert (e.path, e.value, e.confidence) == ("Rewards.Expert.pouchCopper", 8000, "L")
     assert "mean of 2 openings" in e.reason
-    assert "pouch 284585 has no tier" in v.note
+    assert "pouch {item:284585} has no tier" in v.note
     setup(284586)   # as the 9a-a edit would write it
     w = judge("9.11", recs(), ingest_env)
     assert (w.status, w.note, w.edits) == (v.status, v.note, v.edits)

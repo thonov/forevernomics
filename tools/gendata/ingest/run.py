@@ -16,7 +16,7 @@ from . import checklist_lua, markdown
 from .context import Context
 from .edits import DELETE_TEXT, Editor
 from .evidence import Archive, collect, record_order
-from .model import Verdict
+from .model import Verdict, plain
 
 EVIDENCE_LETTERS = ("A", "B", "C", "D", "E")
 REBUILD_PREFIXES = ("stale data:", "stamp mismatch:", "missing generated file:")
@@ -290,7 +290,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     lines = [head]
     for row in mod.ROWS:
         v = verdicts.get(row.id) or Verdict("open", "")
-        text = f"{row.label}: {v.note}" if v.note else row.label
+        text = f"{row.label}: {plain(v.note)}" if v.note else row.label
         lines.append(f"{v.status.upper():<12} {row.id:<5} {text}")
     errors = [r for r in new if r.get("kind") == "error"]
     if errors:

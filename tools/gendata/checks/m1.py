@@ -15,7 +15,7 @@ from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, R
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
-from gendata.ingest.model import Action, Choice, Question, Row, Verdict, _int, as_list, combine
+from gendata.ingest.model import Action, Choice, Question, Row, Verdict, _int, as_list, combine, item
 from gendata.model import GenError
 
 ORE_CRATE = 248697
@@ -226,14 +226,14 @@ def _ore_fill(ctx: Context) -> Verdict:
     base = [o for o in cur if o["item"] != 11099]
     b = ctx.build
     if choice == "only-11370":
-        return Verdict("pass", "only 11370 fills the bundle", evidence=evidence,
+        return Verdict("pass", f"only {item(11370)} fills the bundle", evidence=evidence,
                        edits=[Measured(path, base, f"confirmed in game {b}: only 11370 fills the bundle")])
     if choice == "both":
-        return Verdict("pass", "11370 and 11099 both fill the bundle", evidence=evidence,
+        return Verdict("pass", f"{item(11370)} and {item(11099)} both fill the bundle", evidence=evidence,
                        edits=[Measured(path, base + [{"item": 11099, "qty": 20}],
                                        f"confirmed in game {b}: 11370 and 11099 both fill the bundle")])
     if choice == "only-11099":
-        return Verdict("needs you", "only 11099 fills the bundle: record it under Findings and ask before editing "
+        return Verdict("needs you", f"only {item(11099)} fills the bundle: record it under Findings and ask before editing "
                                     f"{_ORE_EDIT}", evidence=evidence)
     return Verdict("needs you", f"unknown answer {choice}; check in game, then edit {_ORE_EDIT} value",
                    evidence=evidence)
@@ -331,7 +331,7 @@ def _writs(ctx: Context) -> Verdict:
                 evidence.append(f"writ {wid}: quest {q} accepted at {r['t']}")
     carried = ["M1 follow-up: writs 264136, 264139, 264156 and 264159 on the other faction (one character)"]
     if conflicts:
-        status, note = "needs you", "writs " + ", ".join(str(w) for w in conflicts) + " disagree with the listing"
+        status, note = "needs you", "writs " + ", ".join(item(w) for w in conflicts) + " disagree with the listing"
     elif not answered:
         status, note = "open", "not answered yet"
     elif set(FACTION_WRITS) <= answered:
@@ -408,41 +408,41 @@ def _vial(ctx: Context) -> Verdict:
         for e in as_list(r["data"].get("items")):
             if not isinstance(e, dict) or e.get("item") not in vendor:
                 continue
-            item, price, stack = e["item"], e.get("price"), e.get("stack")
+            iid, price, stack = e["item"], e.get("price"), e.get("stack")
             if e.get("currency") is not None or price == 0:
                 continue
             if not (_int(price) and _int(stack)) or stack <= 0 or price % stack != 0:
-                malformed.add(item)
-                evidence.append(f"{item}: {price} per {stack} not a whole unit price")
+                malformed.add(iid)
+                evidence.append(f"{iid}: {price} per {stack} not a whole unit price")
                 continue
             unit = price // stack
-            if item not in best or unit >= best[item][0]:   # records are in (t, key) order: ties keep the latest
-                best[item] = (unit, price, stack)
+            if iid not in best or unit >= best[iid][0]:   # records are in (t, key) order: ties keep the latest
+                best[iid] = (unit, price, stack)
     b = ctx.build
     edits, notes = [], []
     statuses: dict[int, str] = {}
-    for item in sorted(set(best) | malformed):
-        if item not in best:
-            statuses[item] = "unattributed"
-            notes.append(f"{item}: no whole unit price")
+    for iid in sorted(set(best) | malformed):
+        if iid not in best:
+            statuses[iid] = "unattributed"
+            notes.append(f"{item(iid)}: no whole unit price")
             continue
-        unit, price, stack = best[item]
-        path = f"Vendor.{item}.price"
+        unit, price, stack = best[iid]
+        path = f"Vendor.{iid}.price"
         data = current(ctx, path)
         if not _int(data):
-            statuses[item] = "needs you"
-            notes.append(f"{item}: {unit} in game, no price in data; edit Data/Overrides.lua [\"{path}\"]")
+            statuses[iid] = "needs you"
+            notes.append(f"{item(iid)}: {unit} in game, no price in data; edit Data/Overrides.lua [\"{path}\"]")
         elif unit >= data:
-            statuses[item] = "pass"
-            notes.append(f"{item}: {unit} in game")
+            statuses[iid] = "pass"
+            notes.append(f"{item(iid)}: {unit} in game")
             edits.append(Measured(path, unit, f"in game {b}: {price} per {stack}"))
         else:
-            statuses[item] = "needs you"
-            notes.append(f"{item}: {unit} in game vs {data} in data; possible reputation or PvP-rank discount, "
+            statuses[iid] = "needs you"
+            notes.append(f"{item(iid)}: {unit} in game vs {data} in data; possible reputation or PvP-rank discount, "
                          "check at a vendor where you are Neutral or Friendly")
     status = statuses.get(3372, "open")
     if 3372 not in statuses:
-        notes.insert(0, "Leaded Vial 3372 not priced at a vendor yet")
+        notes.insert(0, f"{item(3372)} not priced at a vendor yet")
     return Verdict(status, "; ".join(notes), edits=edits, evidence=evidence)
 
 
@@ -574,13 +574,13 @@ def _crate_favor(ctx: Context) -> Verdict:
     if conflicts:
         for s in conflicts:
             groups = " and ".join(f"{t} {q}" for t, q in learned[s])
-            notes.append(f"sealed {s} filled from crates of {groups}; check in game")
+            notes.append(f"sealed {item(s)} filled from crates of {groups}; check in game")
         return Verdict("needs you", "; ".join(notes + lines), findings=findings)
     samples: dict[tuple, list[TurnIn]] = {}
     for _, ev in turnins:
         if ev.sealed not in learned:
             statuses.append("unattributed")
-            text = f"sealed {ev.sealed} was never seen being filled"
+            text = f"sealed {item(ev.sealed)} was never seen being filled"
             if text not in notes:
                 notes.append(text)
         else:
@@ -665,12 +665,12 @@ def _pouch_ids(ctx: Context) -> Verdict:
         pouches = per_tier[tier]
         if len(pouches) > 1:
             statuses.append("needs you")
-            notes.append(f"{tier} writs gave pouches {_join(sorted(pouches))}; check in game, then edit "
+            notes.append(f"{tier} writs gave pouches {_join(item(p) for p in sorted(pouches))}; check in game, then edit "
                          f"tools/hand_data.json rewards.{tier}.pouchItem")
             continue
         (pouch, writ), = pouches.items()
         statuses.append("pass")
-        notes.append(f"{tier} pouch {pouch}")
+        notes.append(f"{tier} pouch {item(pouch)}")
         edits.append(Measured(f"Rewards.{tier}.pouchItem", pouch, f"measured in game {b}: writ {writ} gave pouch {pouch}"))
     if not statuses:
         notes.insert(0, "no writ turned in yet")
@@ -703,8 +703,8 @@ def _pouch_value(ctx: Context) -> Verdict:
         tiers = tiers_of.get(ev.item, set())
         if len(tiers) != 1:
             statuses.append("unattributed")
-            text = (f"pouch {ev.item} has no tier: turn in a writ that gives it (row 9a-a)" if not tiers
-                    else f"pouch {ev.item} is given by writs of several tiers ({_join(sorted(tiers))})")
+            text = (f"pouch {item(ev.item)} has no tier: turn in a writ that gives it (row 9a-a)" if not tiers
+                    else f"pouch {item(ev.item)} is given by writs of several tiers ({_join(sorted(tiers))})")
             if text not in notes:
                 notes.append(text)
             continue
@@ -1010,30 +1010,30 @@ ROWS: tuple[Row, ...] = (
     Row("2", "Version", "Press Run", "A", Action("slash", args="version"), _version),
     Row("3", "Ore names", "Press Run (press it again after /reload if the names were still loading)", "B",
         Action("slash", args="probe"), _ore_names),
-    Row("4", "Ore fill", "Hold 20 of each Dark Iron Ore (11370 and 11099), open the Artisan Ore crate's fill, "
+    Row("4", "Ore fill", f"Hold 20 each of {item(11370)} and {item(11099)}, open the fill of {item(ORE_CRATE)}, "
                          "click what filled it", "B",
-        Action("answer", questions=(Question(str(ORE_CRATE), f"Artisan Ore crate {ORE_CRATE}", (
-            Choice("only-11370", "Only 11370 fills it"), Choice("both", "11099 fills it too"),
-            Choice("only-11099", "Only 11099 fills it"))),)), _ore_fill),
+        Action("answer", questions=(Question(str(ORE_CRATE), item(ORE_CRATE), (
+            Choice("only-11370", f"Only {item(11370)} fills it"), Choice("both", f"{item(11099)} fills it too"),
+            Choice("only-11099", f"Only {item(11099)} fills it"))),)), _ore_fill),
     Row("5a", "Booty Bay AH", _AH_TEXT, "C", _PASSIVE, _ah_judge(*NEUTRAL_AH[0])),
     Row("5b", "Gadgetzan AH", _AH_TEXT, "C", _PASSIVE, _ah_judge(*NEUTRAL_AH[1])),
     Row("5c", "Everlook AH", _AH_TEXT, "C", _PASSIVE, _ah_judge(*NEUTRAL_AH[2])),
     Row("6", "Faction writs", "Try to accept each writ on this character's faction, click the result", "C",
         Action("answer", questions=tuple(
-            Question(str(w), f"Writ {w}", (Choice("can", "Can accept"), Choice("cannot", "Cannot accept")))
+            Question(str(w), item(w), (Choice("can", "Can accept"), Choice("cannot", "Cannot accept")))
             for w in FACTION_WRITS)), _writs),
     Row("7", "Recipes", "Open each profession window", "D", _PASSIVE, _recipes),
-    Row("8", "Leaded Vial", "Open a vendor that sells Leaded Vial (3372)", "D", _PASSIVE, _vial),
+    Row("8", "Leaded Vial", f"Open a vendor that sells {item(3372)}", "D", _PASSIVE, _vial),
     Row("9.3", "AH cut", "List one item for 10s or more at your faction's AH and at each neutral house you reach; "
                          "open the mailbox when they sell", "E", _PASSIVE, _ah_cut),
     Row("9.7", "Crate Favor", "Fill crates and turn them in, one at a time, at least 3 seconds apart; two of each "
                               "tier and colour", "E", _PASSIVE, _crate_favor),
-    Row("9.11", "Coin Pouch value", "Open Coin Pouches one at a time, at least 3 seconds apart (two or more per "
-                                    "tier)", "E", _PASSIVE, _pouch_value),
+    Row("9.11", "Coin Pouch value", f"Open Coin Pouches ({', '.join(item(p) for p in POUCHES)}) one at a time, at "
+                                    "least 3 seconds apart (two or more per tier)", "E", _PASSIVE, _pouch_value),
     Row("9a-a", "Pouch IDs", "Turn in writs (each gives a pouch), one at a time, at least 3 seconds apart", "E",
         _PASSIVE, _pouch_ids),
-    Row("9a-b", "Receipt", "Buy receipt 262902, use it on an empty crate, turn in the container; at least 3 seconds "
-                           "between steps", "E", _PASSIVE, _receipt),
+    Row("9a-b", "Receipt", f"Buy {item(RECEIPT)}, use it on an empty crate, turn in {item(CONTAINER)}; at least 3 "
+                           "seconds between steps", "E", _PASSIVE, _receipt),
     Row("9a-c", "First crate", "Not possible on this character", "E", _PASSIVE, _first_crate),
     Row("9a-d", "Names", "Press Read", "E",
         Action("read", reads=(("currency", FAVOR), ("faction", 2586), ("faction", 2587))), _names),

@@ -1,6 +1,7 @@
 """Row model for the checklist judges: statuses, rows, actions, verdicts."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from gendata.model import GenError
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal
@@ -10,6 +11,20 @@ if TYPE_CHECKING:
 
 Status = Literal["pass", "differs", "open", "unattributed", "needs you"]
 STATUSES: tuple[Status, ...] = ("pass", "differs", "open", "unattributed", "needs you")
+
+_ITEM = re.compile(r"\{item:(\d+)\}")
+
+
+def item(item_id: int | str) -> str:
+    """An item in helper text (row text, question and choice labels, notes): the helper shows the in-game
+    item link in its place; plain() turns it back into the ID for the terminal report."""
+    return f"{{item:{int(item_id)}}}"
+
+
+def plain(text: str) -> str:
+    """Helper text with each item() marker replaced by the item ID."""
+    return _ITEM.sub(r"\1", text)
+
 
 # strongest first
 _PRECEDENCE = ("needs you", "differs", "pass", "unattributed", "open")

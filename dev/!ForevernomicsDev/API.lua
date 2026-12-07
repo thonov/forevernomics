@@ -181,6 +181,15 @@ function API.GetItemCount(id)
   return safe(function() return C_Item.GetItemCount(id) end)
 end
 
+-- The item's chat link and name, or nil while the client has not loaded the item; the load is requested
+-- then, and GET_ITEM_INFO_RECEIVED follows.
+function API.ItemLink(id)
+  local name, link = safe(function() return C_Item.GetItemInfo(id) end)
+  if type(name) == "string" and type(link) == "string" then return link, name end
+  safe(function() C_Item.RequestLoadItemDataByID(id) end)
+  return nil
+end
+
 function API.IsSpellKnown(id)
   return safe(function() return C_SpellBook.IsSpellKnown(id) end) == true
 end
@@ -431,6 +440,21 @@ local function newPanelFrame()
   scroll:SetPoint("BOTTOMRIGHT", -32, 40)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(CONTENT_W, 1)
+  -- Item links in the row texts: hover shows the tooltip; a click opens it, Shift+click puts the link
+  -- into the chat or search box, as anywhere else in the game.
+  content:EnableMouse(true)
+  content:SetHyperlinksEnabled(true)
+  content:SetScript("OnHyperlinkEnter", function(self, link)
+    safe(function()
+      GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+      GameTooltip:SetHyperlink(link)
+      GameTooltip:Show()
+    end)
+  end)
+  content:SetScript("OnHyperlinkLeave", function() safe(function() GameTooltip:Hide() end) end)
+  content:SetScript("OnHyperlinkClick", function(_, link, text, button)
+    safe(function() SetItemRef(link, text, button) end)
+  end)
   scroll:SetScrollChild(content)
   panel.content = content
   -- Pools, reused on each render: wrapped row texts, one-line labels, row buttons, footer buttons.

@@ -16,7 +16,59 @@ local function str(v)
   return tostring(v)
 end
 
-local function buttonsOf(row)
+-- Item markers ({item:<id>}, written by ingest) in a row's texts become in-game item links: linkOf(id) ->
+-- link, name, or nil while the game loads the item ("item <id>" is shown until then). When two items of one
+-- row share a name, the ID follows the link in grey, so they can be told apart. Button labels get the plain
+-- "[name]" instead: a link on a button is not clickable, and a click there answers the question.
+local ITEM = "{item:(%d+)}"
+local GREY = "|cff808080"
+
+local function rowTexts(row)
+  local texts = { row.text, row.note }
+  for _, q in ipairs(list(row.questions)) do
+    texts[#texts + 1] = q.label
+    for _, c in ipairs(list(q.choices)) do texts[#texts + 1] = c.label end
+  end
+  return texts
+end
+
+local function linkerOf(row, linkOf)
+  local found, order = {}, {}
+  for _, text in ipairs(rowTexts(row)) do
+    for id in str(text):gmatch(ITEM) do
+      if not found[id] then
+        found[id] = true
+        order[#order + 1] = id
+      end
+    end
+  end
+  local shown, plainText, byName, names = {}, {}, {}, {}
+  for _, id in ipairs(order) do
+    local link, name
+    if linkOf then link, name = linkOf(tonumber(id)) end
+    if type(link) == "string" and link ~= "" then
+      shown[id], names[id], plainText[id] = link, str(name), "[" .. str(name) .. "]"
+      byName[names[id]] = (byName[names[id]] or 0) + 1
+    else
+      shown[id], plainText[id] = "item " .. id, "item " .. id
+    end
+  end
+  for id, name in pairs(names) do
+    if byName[name] > 1 then
+      shown[id] = shown[id] .. " " .. GREY .. "(" .. id .. ")|r"
+      plainText[id] = plainText[id] .. " " .. GREY .. "(" .. id .. ")|r"
+    end
+  end
+  local function link(text)
+    return (str(text):gsub(ITEM, function(id) return shown[id] end))
+  end
+  local function label(text)
+    return (str(text):gsub(ITEM, function(id) return plainText[id] end))
+  end
+  return link, label
+end
+
+local function buttonsOf(row, link, label)
   local buttons = {}
   if row.action == "slash" then
     buttons[#buttons + 1] = { label = "Run", kind = "slash", args = row.args }
@@ -25,9 +77,10 @@ local function buttonsOf(row)
   elseif row.action == "answer" then
     for _, q in ipairs(list(row.questions)) do
       for _, c in ipairs(list(q.choices)) do
-        buttons[#buttons + 1] = { label = str(q.label) .. ": " .. str(c.label), kind = "answer", row = row.id,
-                                  subject = q.subject, choice = c.key, question = str(q.label),
-                                  choiceLabel = str(c.label) }
+        local choice = label(c.label)
+        buttons[#buttons + 1] = { label = label(q.label) .. ": " .. choice, kind = "answer", row = row.id,
+                                  subject = q.subject, choice = c.key, question = link(q.label),
+                                  choiceLabel = choice }
       end
     end
   end
@@ -44,9 +97,10 @@ local function noteOf(row)
   return Panel.AUTO .. "; " .. note
 end
 
--- Model(checklist, newErrors) -> { title, errors, rows, footer }: checklist in the Checklist.lua schema (or
--- nil), newErrors this session's error entries; errors is their number. The footer buttons open the copy box.
-function Panel.Model(checklist, newErrors)
+-- Model(checklist, newErrors, linkOf) -> { title, errors, rows, footer }: checklist in the Checklist.lua schema
+-- (or nil), newErrors this session's error entries; errors is their number. linkOf(id) -> link, name (or nil)
+-- gives the item links (see linkerOf). The footer buttons open the copy box.
+function Panel.Model(checklist, newErrors, linkOf)
   local n = #list(newErrors)
   local model = { errors = n, rows = {}, footer = {
     { label = n .. " errors", kind = "copy", which = "errors" },
@@ -61,9 +115,10 @@ function Panel.Model(checklist, newErrors)
   model.title = ("Forevernomics Dev: %s (data %s)"):format(str(checklist.milestone), str(checklist.dataBuild))
   for _, row in ipairs(checklist.rows) do
     if type(row) == "table" then
-      model.rows[#model.rows + 1] = { id = str(row.id), label = str(row.label), text = str(row.text),
-                                      status = str(row.status), note = noteOf(row), buttons = buttonsOf(row),
-                                      auto = row.action == "passive" or nil }
+      local link, label = linkerOf(row, linkOf)
+      model.rows[#model.rows + 1] = { id = str(row.id), label = str(row.label), text = link(row.text),
+                                      status = str(row.status), note = link(noteOf(row)),
+                                      buttons = buttonsOf(row, link, label), auto = row.action == "passive" or nil }
     end
   end
   return model

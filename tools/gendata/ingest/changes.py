@@ -25,6 +25,7 @@ class TurnIn:
     sealed: int
     favor: int
     money: int
+    performance: int | None = None   # Performance Bonus rank when the window closed; None: not read
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class ReceiptUse:
 class Container:
     rep: int
     diplomat: bool
+    diplomat_rank: int | None = None   # Diplomat rank when the window closed; None: not read
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,8 @@ class Ids:
     container: int = 0
     container_quest: int = 0
     faction_ids: dict[str, int] = field(default_factory=dict)
+    diplomat_spell: int = 0
+    performance_spell: int = 0
 
 
 def _num(v) -> int:
@@ -101,6 +105,19 @@ class Window:
     quests: list
     merchant: bool
     diplomat: bool
+    talents: dict[int, int] = field(default_factory=dict)   # [spell ID] = Legacy talent rank, read when it closed
+
+
+def _talents(raw) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for k, v in (raw if isinstance(raw, dict) else {}).items():
+        try:
+            key = int(k)
+        except (TypeError, ValueError):
+            continue
+        if _int(v) and v >= 0:
+            out[key] = v
+    return out
 
 
 def window(rec: dict, ids: Ids) -> Window:
@@ -125,7 +142,7 @@ def window(rec: dict, ids: Ids) -> Window:
         quests = []
     return Window(items, _num(data.get("money", 0)), _num(data.get("favor", 0)), rep,
                   reaction if _int(reaction) else None, quests,
-                  bool(data.get("merchant")), bool(data.get("diplomat")))
+                  bool(data.get("merchant")), bool(data.get("diplomat")), _talents(data.get("talents")))
 
 
 def _kind(item: int, ids: Ids) -> str | None:
@@ -210,13 +227,13 @@ def classify(rec: dict, ids: Ids) -> Event:
     if len(items) == 1:
         (i, d), = items.items()
         if i in ids.sealed and d == -1 and w.favor > 0 and not w.merchant:
-            return TurnIn(i, w.favor, w.money)
+            return TurnIn(i, w.favor, w.money, w.talents.get(ids.performance_spell))
         if i in ids.pouches and d == -1 and w.money > 0 and w.favor == 0:
             return Pouch(i, w.money)
         if i == ids.receipt and d >= 1 and w.favor < 0 and w.merchant:
             return ReceiptBuy(d, w.favor, w.reaction)
         if i == ids.container and d == -1 and w.rep > 0:
-            return Container(w.rep, w.diplomat)
+            return Container(w.rep, w.diplomat, w.talents.get(ids.diplomat_spell))
     wr = _writ(w, ids)
     if wr is not None:
         return wr
@@ -225,7 +242,7 @@ def classify(rec: dict, ids: Ids) -> Event:
         if len(crates) == 1 and items[crates[0]] == -1:
             return ReceiptUse()
     if not items and ids.container_quest in w.quests and w.rep > 0 and w.favor == 0:
-        return Container(w.rep, w.diplomat)
+        return Container(w.rep, w.diplomat, w.talents.get(ids.diplomat_spell))
     reason = _mixed_reason(w, ids)
     if reason is not None:
         return Mixed(reason)

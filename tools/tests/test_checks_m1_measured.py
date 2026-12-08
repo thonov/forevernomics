@@ -39,8 +39,8 @@ def fill(t=1000):
     return change({"248690": -1, "248767": 1}, t=t)
 
 
-def turnin(favor, t, money=0):
-    return change({"248767": -1}, t=t, favor=favor, money=money)
+def turnin(favor, t, money=0, **kw):
+    return change({"248767": -1}, t=t, favor=favor, money=money, **kw)
 
 
 def writ(pouch=284585, t=900):
@@ -54,7 +54,7 @@ def pouch(money, t, item=284585):
 # -- 9.7 -----------------------------------------------------------------------------------------------------
 
 def test_two_agreeing_turnins_measure_the_group(ingest_env):
-    v = judge("9.7", [fill(), turnin(15, 1010), turnin(15, 1020)], ingest_env)
+    v = judge("9.7", [fill(), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
     assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}
     assert v.edits[0].reason == "measured in game 1.60.1.fixture: 2 turn-ins of sealed 248767 agree (15 Favor)"
 
@@ -71,8 +71,38 @@ def test_single_turnin_is_open(ingest_env):
 
 
 def test_doubled_with_two_base_samples_measures(ingest_env):
-    v = judge("9.7", [fill(), turnin(15, 1010), turnin(30, 1020), turnin(15, 1030)], ingest_env)
+    v = judge("9.7", [fill(), turnin(15, 1010, **R0), turnin(30, 1020, **R0), turnin(15, 1030, **R0)], ingest_env)
     assert v.status == "pass" and pv(v) == {("Crates.248690.favor", 15)}
+
+
+R0 = {"talents": {"1225456": 0}}   # Performance Bonus read as rank 0
+
+
+def test_two_agreeing_turnins_wait_while_performance_bonus_may_double(ingest_env):
+    # two 30s may both be Performance Bonus doubles of 15, whatever the data says
+    for favor in (15, 30, 60):
+        v = judge("9.7", [fill(), turnin(favor, 1010), turnin(favor, 1020)], ingest_env)
+        assert v.status == "open" and v.edits == [], favor
+    v = judge("9.7", [fill(), turnin(30, 1010, 1500), turnin(30, 1020, 1500)], ingest_env)
+    assert v.note == ("2 turn-ins (30, 30): Performance Bonus (rank not read) may have doubled them; need 3 that "
+                      "agree, or 2 at 15")
+    ranked = [turnin(30, 1010, talents={"1225456": 3}), turnin(30, 1020, talents={"1225456": 3})]
+    assert "Performance Bonus (rank 3)" in judge("9.7", [fill()] + ranked, ingest_env).note
+    # a turn-in at double the base proves it: a turn-in is doubled at most once
+    for vals in ([30, 30, 15, 15], [15, 15, 30], [30, 15, 15]):
+        recs = [fill()] + [turnin(f, 1010 + 10 * k, f * 50) for k, f in enumerate(vals)]
+        v = judge("9.7", recs, ingest_env)
+        assert v.status == "pass" and ("Crates.248690.favor", 15) in pv(v), vals
+
+
+def test_three_agreeing_turnins_or_rank_zero_measure(ingest_env):
+    three = [turnin(30, 1010 + 10 * k) for k in range(3)]
+    assert ("Crates.248690.favor", 30) in pv(judge("9.7", [fill()] + three, ingest_env))
+    none = [turnin(30, 1010, **R0), turnin(30, 1020, **R0)]
+    v = judge("9.7", [fill()] + none, ingest_env)
+    assert v.status == "pass" and ("Crates.248690.favor", 30) in pv(v)
+    mixed = [turnin(30, 1010, **R0), turnin(30, 1020)]   # one window without the rank
+    assert judge("9.7", [fill()] + mixed, ingest_env).status == "open"
 
 
 def test_disagreeing_turnins_need_you(ingest_env):
@@ -96,19 +126,19 @@ def test_sealed_filled_from_two_groups_needs_you(ingest_env):
 
 
 def test_silver_ratio_from_base_turnins(ingest_env):
-    v = judge("9.7", [fill(), turnin(15, 1010, 750), turnin(15, 1020, 750)], ingest_env)
+    v = judge("9.7", [fill(), turnin(15, 1010, 750, **R0), turnin(15, 1020, 750, **R0)], ingest_env)
     assert v.status == "pass"
     assert pv(v) == {("Crates.248690.favor", 15), ("Rewards.silver.perFavor", 50)}
 
 
 def test_silver_ratios_disagree_need_you(ingest_env):
-    v = judge("9.7", [fill(), turnin(15, 1010, 750), turnin(15, 1020, 900)], ingest_env)
+    v = judge("9.7", [fill(), turnin(15, 1010, 750, **R0), turnin(15, 1020, 900, **R0)], ingest_env)
     assert v.status == "needs you" and pv(v) == {("Crates.248690.favor", 15)}
     assert "edit tools/hand_data.json rewards.silver.perFavor" in v.note
 
 
 def test_mixed_and_other_windows_explained(ingest_env):
-    recs = [fill(), turnin(15, 1010), turnin(15, 1020),
+    recs = [fill(), turnin(15, 1010, **R0), turnin(15, 1020, **R0),
             change({"248767": -1, "2840": 3}, t=1030, favor=15),
             change(t=1040, favor=20)]
     v = judge("9.7", recs, ingest_env)
@@ -221,10 +251,37 @@ def test_receipt_costs_disagree_need_you(ingest_env):
     assert "receipt costs disagree (15, 20)" in v.note
 
 
-def test_receipt_rep_with_diplomat_is_unattributed(ingest_env):
+def test_receipt_rep_with_diplomat_rank_unread_is_unattributed(ingest_env):
     v = judge("9a-b", [change({"262917": -1}, t=1020, rep={"2587": 55}, diplomat=True)], ingest_env)
     assert v.status == "unattributed" and v.edits == []
-    assert "Diplomat adds an unknown bonus" in v.note
+    assert "Diplomat adds a bonus whose rank was not read" in v.note
+    v = judge("9a-b", [change({"262917": -1}, t=1020, rep={"2587": 82}, talents={"1225485": 5})], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "container rep 82 fits no single base at Diplomat rank 5" in v.note
+
+
+def test_receipt_rep_removes_the_diplomat_rank(ingest_env):
+    recs = [change({"262917": -1}, t=1020, rep={"2587": 55}, diplomat=True, talents={"1225485": 5}),
+            change({"262917": -1}, t=1030, rep={"2587": 51}, diplomat=True, talents={"1225485": 1})]
+    v = judge("9a-b", recs, ingest_env)
+    assert v.status in ("pass", "differs") and pv(v) == {("Rewards.receipt.rep", 50)}
+    assert "container +50 rep (Diplomat removed)" in v.note
+    assert v.edits[0].reason.endswith("2 containers gave 50 rep after removing Diplomat")
+    assert "1020: container turned in, 55 rep at Diplomat rank 5 (base 50)" in v.evidence
+    rank0 = judge("9a-b", [change({"262917": -1}, t=1020, rep={"2587": 50}, talents={"1225485": 0})], ingest_env)
+    assert pv(rank0) == {("Rewards.receipt.rep", 50)} and "removed" not in rank0.note
+
+
+def test_base_rep_takes_any_rounding_and_refuses_two_fits():
+    # an exact product wins: 50 x 1.10 = 55, 50 x 1.02 = 51, 200 x 1.10 = 220
+    assert m1._base_rep(55, 5) == 50 and m1._base_rep(51, 1) == 50 and m1._base_rep(220, 5) == 200
+    assert m1._base_rep(50, 0) == 50
+    # 56 is 51 x 1.1 = 56.1 rounded down, or 50 x 1.1 rounded up from a float 55.000000000000007: no base
+    assert m1._base_rep(56, 5) is None
+    # one fit only: 54 at rank 4 is 50 x 1.08 exactly
+    assert m1._base_rep(54, 4) == 50
+    # 82 is 74 x 1.1 = 81.4 rounded up or 75 x 1.1 = 82.5 rounded down: two fit, so no base is taken
+    assert m1._base_rep(82, 5) is None and m1._base_rep(138, 5) is None
 
 
 def test_receipt_nothing_recorded_is_open(ingest_env):

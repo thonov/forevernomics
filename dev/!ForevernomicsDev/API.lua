@@ -194,6 +194,44 @@ function API.IsSpellKnown(id)
   return safe(function() return C_SpellBook.IsSpellKnown(id) end) == true
 end
 
+-- The Legacy talent trees: Professions, Adventure, Progression (Constants.LegacyConsts.LEGACY_TREE_*_ID).
+local LEGACY_TREES = { 1187, 1188, 1189 }
+
+-- [spellID] = committed rank (activeRank) of each wanted spell's Legacy talent, found by walking the trees'
+-- nodes to their definitions' spells, as Blizzard's Legacy UI does. A choice node counts only its chosen entry;
+-- a spell found twice keeps its highest rank. nil when no tree could be read (the talent data is not loaded yet);
+-- a wanted spell not found is left out: unknown, not rank 0.
+function API.LegacyRanks(spellIDs)
+  local want = {}
+  for _, id in ipairs(type(spellIDs) == "table" and spellIDs or {}) do want[id] = true end
+  local out, readable = {}, false
+  for _, treeID in ipairs(LEGACY_TREES) do
+    local configID = safe(function() return C_Traits.GetConfigIDByTreeID(treeID) end)
+    local nodes = configID and safe(function() return C_Traits.GetTreeNodes(treeID) end)
+    if type(nodes) == "table" then
+      readable = true
+      for _, nodeID in ipairs(nodes) do
+        local node = safe(function() return C_Traits.GetNodeInfo(configID, nodeID) end)
+        local rank = type(node) == "table" and node.activeRank
+        local entries = type(node) == "table" and node.entryIDs
+        local chosen = type(node) == "table" and type(node.activeEntry) == "table" and node.activeEntry.entryID
+        if type(chosen) == "number" then entries = { chosen } end
+        if type(rank) == "number" and rank >= 0 and type(entries) == "table" then
+          for _, entryID in ipairs(entries) do
+            local spell = safe(function()
+              local entry = C_Traits.GetEntryInfo(configID, entryID)
+              local def = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+              return def and def.spellID
+            end)
+            if spell ~= nil and want[spell] then out[spell] = math.max(out[spell] or 0, rank) end
+          end
+        end
+      end
+    end
+  end
+  if readable then return out end
+end
+
 -- The player's location, as Core/API.lua and probe P04 read it.
 function API.GetAHLocation()
   local map = safe(function() return C_Map.GetBestMapForUnit("player") end)

@@ -17,6 +17,7 @@ def test_classify_each_kind(ingest_env):
     assert classify(H(ch({"248690": -1, "248767": 1})), ids) == Fill(248690, 248767)
     assert classify(H(ch({"248690": -1, "248767": 1, "3357": -20})), ids) == Fill(248690, 248767)   # 3357 x20 is a 248690 option
     assert classify(H(ch({"248767": -1}, favor=15, money=750)), ids) == TurnIn(248767, 15, 750)
+    assert classify(H(ch({"248767": -1}, favor=30, talents={"1225456": 2, "x": 1, "1225485": -1})), ids) ==         TurnIn(248767, 30, 0, 2)
     assert classify(H(ch({"284585": -1}, money=7400)), ids) == Pouch(284585, 7400)
     assert classify(H(ch({"262902": 1}, favor=-15, merchant=True, standing={"2587": 5})), ids) == ReceiptBuy(1, -15, 5)
     assert classify(H(ch({"262917": -1}, rep={"2587": 50})), ids) == Container(50, False)
@@ -46,6 +47,7 @@ def test_classify_more_cases(ingest_env):
     assert v == Mixed("writ {item:264011} does not match quest 94289")
     assert classify(H(ch({"262902": -1, "248690": -1, "262917": 1})), ids) == ReceiptUse()
     assert classify(H(ch({"262917": -1}, rep={"2587": 50}, diplomat=True)), ids) == Container(50, True)
+    assert classify(H(ch({"262917": -1}, rep={"2587": 55}, diplomat=True, talents={"1225485": 5})), ids) ==         Container(55, True, 5)
     # a turn-in at a merchant (the receipt vendor window) is not a turn-in
     assert isinstance(classify(H(ch({"248767": -1}, favor=15, merchant=True)), ids), Mixed)
     # the other faction's rep does not count

@@ -186,7 +186,9 @@ perUnit(item, n)   = totalCost(item, n) / n
 
 ### Buy tab: cheapest progress
 
-`repMult = 1 + 0.02 × diplomatRank` (Diplomat [L]); `favorMult = 1`.
+`repMult = 1 + 0.02 × diplomatRank` (Diplomat [L]); `favorMult = 1 + 0.05 × performanceRank` (Performance Bonus [L],
+an expected value: each turn-in has a 5% chance per rank of double Favor). Both ranks are read from the Legacy talent
+trees (C_Traits, see docs/research/favor-system.md, multipliers); a setting overrides them only when the read fails.
 
 | Row | Cost (copper) | Ranked by |
 |---|---|---|
@@ -272,7 +274,8 @@ Price lines for tracked and pinned items only. All additions are made outside co
 
 - `/fn` opens the window; `/fn pin <item link>` and `/fn unpin <item link>`; `/fn probe` (§7).
 - Alerts: a chat line, a highlighted row, an optional sound.
-- Settings (Blizzard Settings panel): deal thresholds (per Favor, per reputation point), craft only known recipes, owned items free vs at sale value, Diplomat rank, writ daily-rule assumption, freshness limit, price sources on/off (Auctionator, TSM), alert sound.
+- Settings (Blizzard Settings panel): deal thresholds (per Favor, per reputation point), craft only known recipes, owned items free vs at sale value, Diplomat and Performance Bonus ranks (only when reading them fails), writ
+daily-rule assumption, freshness limit, price sources on/off (Auctionator, TSM), alert sound.
 
 ---
 

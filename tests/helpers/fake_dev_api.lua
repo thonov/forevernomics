@@ -146,6 +146,13 @@ function FakeDevAPI.new(state)
     return nil
   end
   function fake.IsSpellKnown(id) return s.spells[id] == true end
+  -- state.legacy: [spellID] = rank; nil when the talent data is not readable
+  function fake.LegacyRanks(spellIDs)
+    if s.legacy == nil then return nil end
+    local out = {}
+    for _, id in ipairs(spellIDs or {}) do out[id] = s.legacy[id] end
+    return out
+  end
   function fake.GetAHLocation() return deepCopy(s.location) end
   local postHooks = {}
   -- Like API.lua: a listener is added once, however often it is passed.

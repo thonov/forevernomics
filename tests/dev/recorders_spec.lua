@@ -56,6 +56,21 @@ describe("change recorder", function()
     assert.same({ rep = { [2587] = 50 }, standing = { [2587] = 6 }, merchant = false, diplomat = true }, recs[1].data)
   end)
 
+  it("records the Legacy talent ranks read when the window closes", function()
+    local watch = { items = { 248767 }, currencies = { 3402 }, factions = { 2587 }, spells = { 1225485, 1225456 } }
+    local ns, fake = boot({ checklist = { watch = watch }, spells = { [1225485] = true },
+                            legacy = { [1225485] = 5 } })
+    fake.ctl.state.legacy[1225456] = 2   -- changed after login: the close reads it
+    local f = fake.ctl.state.factions[2587]
+    f.standing = 3055; fake.ctl.fire("UPDATE_FACTION")
+    fake.ctl.advance(2)
+    assert.same({ [1225485] = 5, [1225456] = 2 }, changes(ns)[1].data.talents)
+    fake.ctl.state.legacy = {}           -- readable, nothing found: no talents field
+    f.standing = 3105; fake.ctl.fire("UPDATE_FACTION")
+    fake.ctl.advance(2)
+    assert.is_nil(changes(ns)[2].data.talents)
+  end)
+
   it("pushes the window close back on each change", function()
     local ns, fake = booted()
     local s = fake.ctl.state

@@ -106,6 +106,9 @@ local function closeWindow()
     merchant = win.merchant,
     diplomat = ns.API.IsSpellKnown(ids(w.spells)[1]) == true,
   }
+  -- The Legacy talent ranks behind a bonus (Diplomat, Performance Bonus), as they are when the window closes.
+  local talents = ns.API.LegacyRanks(ids(w.spells))
+  if type(talents) == "table" and next(talents) ~= nil then data.talents = talents end
   local favor = ids(w.currencies)[1]
   if favor then data.favor = delta(from.currencies[favor], to.currencies[favor]) end
   local standing, anyStanding = {}, false

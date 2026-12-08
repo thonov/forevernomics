@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from fractions import Fraction
 from typing import Any
 
 from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, ReceiptBuy, ReceiptUse, TurnIn, Writ,
@@ -34,7 +35,14 @@ CONTAINER_QUEST = 93862
 FAVOR = 3402
 FACTION_IDS = {"Alliance": 2586, "Horde": 2587}
 FACTION_NAMES = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}
+# Legacy talents, read by the helper from the Legacy talent trees (C_Traits) when a change window closes:
+# Diplomat +2% reputation a rank (5 ranks); Performance Bonus a 5% chance a rank (3 ranks) of double Favor from a
+# crate turn-in. [L] docs/research/favor-system.md, multipliers. The helper's `diplomat` flag reads the first spell.
 DIPLOMAT = 1225485
+PERFORMANCE = 1225456
+# Turn-ins that must agree on a crate group's Favor while Performance Bonus may be active (any rank not read as 0):
+# all of them doubled is then at most 0.15^3 = 0.3% likely (two: 2%). With rank 0 read in every turn-in, 2 do.
+DOUBLED_AGREE = 3
 REACTIONS = {4: "Neutral", 5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
 BLUE_SEALED = range(248775, 248780)
 TIERS = ("Journeyman", "Expert", "Artisan")
@@ -505,7 +513,8 @@ def ids(ctx: Context) -> Ids:
         writ_items={w: (e["item"], e["qty"]) for w, e in writs.items()
                     if isinstance(e, dict) and _int(e.get("item")) and _int(e.get("qty"))},
         writ_quests={e["quest"]: w for w, e in writs.items() if isinstance(e, dict) and _int(e.get("quest"))},
-        receipt=RECEIPT, container=CONTAINER, container_quest=CONTAINER_QUEST, faction_ids=dict(FACTION_IDS))
+        receipt=RECEIPT, container=CONTAINER, container_quest=CONTAINER_QUEST, faction_ids=dict(FACTION_IDS),
+        diplomat_spell=DIPLOMAT, performance_spell=PERFORMANCE)
 
 
 def _events(ctx: Context) -> tuple[Ids, list[tuple[dict, Any]]]:
@@ -557,6 +566,30 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
+def _performance(ranks: set) -> str:
+    known = sorted(r for r in ranks if r is not None)
+    if None in ranks or not known:
+        return "Performance Bonus (rank not read)"
+    return "Performance Bonus (rank " + "/".join(str(r) for r in known) + ")"
+
+
+def _base_rep(rep: int, rank: int) -> int | None:
+    """The base reputation that Diplomat at this rank (+2% a rank) turns into rep, or None when it is not certain.
+    A base fits when rep is its boosted value rounded down, half to even or up; an exact product also fits one more,
+    since a float product (50 x 1.1 = 55.000000000000007) rounded up gives 56. One fit is the base; none or several
+    give None (56 at rank 5 fits 50 and 51), so an unsure value is never taken."""
+    if rank == 0:
+        return rep
+    pct = 100 + 2 * rank
+    guess = rep * 100 // pct
+    fits = []
+    for b in range(max(guess - 2, 0), guess + 3):
+        down, up = b * pct // 100, -(-b * pct // 100)
+        if rep in {down, round(Fraction(b * pct, 100)), up} or (down == up and rep == up + 1):
+            fits.append(b)
+    return fits[0] if len(fits) == 1 else None
+
+
 def _crate_favor(ctx: Context) -> Verdict:
     i, events = _events(ctx)
     b = ctx.build
@@ -599,7 +632,15 @@ def _crate_favor(ctx: Context) -> Verdict:
         group_crates = sorted(cid for cid, c in crates.items()
                               if isinstance(c, dict) and (c.get("tier"), c.get("quality")) == g)
         m = min(vals)
-        if base is not None:
+        ranks = {e.performance for e in evs}
+        # Every value is base or 2 x base here: the risk is that each turn-in at base was itself doubled. A turn-in
+        # at 2 x base proves the base, since a turn-in is doubled at most once.
+        if base is not None and ranks != {0} and count[base] < DOUBLED_AGREE and not count[2 * base]:
+            statuses.append("open")
+            half = f", or 2 at {base // 2}" if base % 2 == 0 else ""
+            notes.append(f"{prefix}{_plural(len(vals), 'turn-in')} ({_join(vals)}): {_performance(ranks)} may have "
+                         f"doubled them; need {DOUBLED_AGREE} that agree{half}")
+        elif base is not None:
             bases[g] = base
             n = count[base]
             sealed = "/".join(str(s) for s in sorted({e.sealed for e in evs}))
@@ -748,6 +789,7 @@ def _receipt(ctx: Context) -> Verdict:
     notes, edits, evidence = [], [], []
     costs: list[int] = []
     reps: list[int] = []
+    boosted = False
     for r, ev in events:
         t = r["t"]
         if isinstance(ev, ReceiptBuy):
@@ -761,13 +803,25 @@ def _receipt(ctx: Context) -> Verdict:
         elif isinstance(ev, ReceiptUse):
             evidence.append(f"{t}: receipt used on an empty crate")
         elif isinstance(ev, Container):
-            evidence.append(f"{t}: container turned in, {ev.rep} rep" + (", Diplomat known" if ev.diplomat else ""))
-            if ev.diplomat:
+            rank = ev.diplomat_rank
+            if rank is not None:
+                base = _base_rep(ev.rep, rank)
+                evidence.append(f"{t}: container turned in, {ev.rep} rep at Diplomat rank {rank}"
+                                + (f" (base {base})" if rank and base is not None else ""))
+                if base is None:
+                    statuses.append("unattributed")
+                    notes.append(f"container rep {ev.rep} fits no single base at Diplomat rank {rank}")
+                else:
+                    reps.append(base)
+                    boosted = boosted or rank > 0
+            elif ev.diplomat:
+                evidence.append(f"{t}: container turned in, {ev.rep} rep, Diplomat known (rank not read)")
                 statuses.append("unattributed")
-                text = "container rep: Diplomat adds an unknown bonus"
+                text = "container rep: Diplomat adds a bonus whose rank was not read"
                 if text not in notes:
                     notes.append(text)
             else:
+                evidence.append(f"{t}: container turned in, {ev.rep} rep")
                 reps.append(ev.rep)
     if len(set(costs)) > 1:
         statuses.append("needs you")
@@ -786,9 +840,10 @@ def _receipt(ctx: Context) -> Verdict:
                      'Data/Overrides.lua ["Rewards.receipt.rep"] value')
     elif reps:
         statuses.append("pass")
-        notes.append(f"container +{reps[0]} rep")
+        notes.append(f"container +{reps[0]} rep" + (" (Diplomat removed)" if boosted else ""))
         edits.append(Measured("Rewards.receipt.rep", reps[0],
-                              f"measured in game {b}: {_plural(len(reps), 'container')} gave {reps[0]} rep"))
+                              f"measured in game {b}: {_plural(len(reps), 'container')} gave {reps[0]} rep"
+                              + (" after removing Diplomat" if boosted else "")))
     if not statuses:
         notes.insert(0, "no receipt bought or container turned in yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
@@ -1054,7 +1109,7 @@ def watch(ctx: Context) -> dict[str, list[int]]:
     items |= {v["pouchItem"] for v in rewards.values() if isinstance(v, dict) and _int(v.get("pouchItem"))}
     items |= set(writs) | set(FACTION_WRITS)
     items |= {w["item"] for w in writs.values() if isinstance(w, dict) and _int(w.get("item"))}
-    return {"items": sorted(items), "currencies": [FAVOR], "factions": [2586, 2587], "spells": [DIPLOMAT],
+    return {"items": sorted(items), "currencies": [FAVOR], "factions": [2586, 2587], "spells": [DIPLOMAT, PERFORMANCE],
             "writs": sorted(FACTION_WRITS)}
 
 

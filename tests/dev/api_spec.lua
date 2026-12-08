@@ -14,6 +14,7 @@ describe("API.lua recorder reads", function()
     assert.is_nil(API.GetFaction(2587))
     assert.is_nil(API.GetItemCount(1))
     assert.is_false(API.IsSpellKnown(1225485))
+    assert.is_nil(API.LegacyRanks({ 1225485 }))
     assert.same({}, API.GetAHLocation())
     assert.same({}, (API.GetInvoices()))
     assert.same({}, API.GetMerchantItems())
@@ -29,6 +30,46 @@ describe("API.lua recorder reads", function()
     assert.same({ name = "Favor", quantity = 7 }, API.GetCurrency(3402))
     assert.is_nil(API.GetCurrency(1))
     assert.same({ name = "DSL", reaction = 5, standing = 3000 }, API.GetFaction(2587))
+  end)
+
+  -- Legacy trees as C_Traits shows them: 1189 holds Diplomat (rank 3 of 5, 4 staged), a node that throws and a
+  -- choice node whose chosen entry is not 888; 1187 holds Performance Bonus at rank 0 and a definition that only
+  -- overrides Diplomat; 1188 is not loaded yet.
+  local function traits()
+    local nodes = {
+      [1187] = { 1, 6 }, [1189] = { 2, 3, 4, 5 },
+    }
+    local info = {
+      [1] = { activeRank = 0, entryIDs = { 11 } },
+      [2] = { activeRank = 3, currentRank = 4, entryIDs = { 21 } },
+      [4] = { activeRank = 1, entryIDs = { 41 } },
+      [5] = { activeRank = 2, entryIDs = { 51, 52 }, activeEntry = { entryID = 51, rank = 2 } },
+      [6] = { activeRank = 5, entryIDs = { 61 } },
+    }
+    local defs = { [11] = { spellID = 1225456 }, [21] = { spellID = 1225485 }, [41] = { spellID = 777 },
+                   [51] = { spellID = 777 }, [52] = { spellID = 888 }, [61] = { spellID = 9, overriddenSpellID = 1225485 } }
+    return {
+      C_Traits = {
+        GetConfigIDByTreeID = function(tree) if nodes[tree] then return tree * 10 end end,
+        GetTreeNodes = function(tree) return nodes[tree] end,
+        GetNodeInfo = function(config, node)
+          if node == 3 then error("no such node") end
+          assert(config == ((node == 1 or node == 6) and 11870 or 11890))
+          return info[node]
+        end,
+        GetEntryInfo = function(_, entry) return { definitionID = entry } end,
+        GetDefinitionInfo = function(def) return defs[def] end,
+      },
+    }
+  end
+
+  it("reads Legacy talent ranks by spell from the talent trees", function()
+    local API = loadAPI(traits())
+    assert.same({ [1225485] = 3, [1225456] = 0 }, API.LegacyRanks({ 1225485, 1225456, 555, 888 }))
+    assert.same({ [777] = 2 }, API.LegacyRanks({ 777 }))   -- found at ranks 1 and 2: the highest
+    assert.same({}, API.LegacyRanks({}))
+    local none = loadAPI({ C_Traits = { GetConfigIDByTreeID = function() return nil end } })
+    assert.is_nil(none.LegacyRanks({ 1225485 }))   -- not loaded yet: unknown, not rank 0
   end)
 
   it("reads the AH location like Core/API.lua", function()

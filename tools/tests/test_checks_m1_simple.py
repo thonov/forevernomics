@@ -95,7 +95,7 @@ def test_task6_rows_open_without_records(ingest_env):
 
 def test_watch_lists_ids(ingest_env):
     w = m1.watch(context([], ingest_env))
-    assert w["currencies"] == [3402] and w["factions"] == [2586, 2587] and w["spells"] == [1225485]
+    assert w["currencies"] == [3402] and w["factions"] == [2586, 2587] and w["spells"] == [1225485, 1225456]
     assert w["writs"] == [264136, 264139, 264156, 264159]
     expected = ({248682, 248690, 248697} | set(range(248765, 248780)) | {284584, 284585, 284586}
                 | {262902, 262917, 280179} | {264011, 264037, 264089} | {264136, 264139, 264156, 264159}

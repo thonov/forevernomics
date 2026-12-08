@@ -204,9 +204,24 @@
   - https://foreverchanges.pro/item/262902/forged-delivery-receipt
 - **Forger's Quill.** Costs 15 Favor and rerolls a writ into a random writ of the same tier. [L]
   - https://conquestcapped.com/guides/wow-forever/wow-forever-azeroth-commerce-authority-reputation/
-- **Multipliers:**
-  - Legacy "Diplomat" perk: +2% rep per rank, up to +10%. [L] (pre-launch data) https://www.wowhead.com/forever/spell=1225485/diplomat
-  - "Performance Bonus": a 5/10/15% chance to double Favor from a crate. [U]
+- **Multipliers** (checked 2026-12-08 against the build 71309 spell tables and public guides). Two Legacy talents
+  change the trade factions, one each; no talent raises both, and no spell in the build multiplies currency 3402.
+  - **Diplomat** (spell 1225485, Progression tree, 5 ranks): +2% to all reputation gains per rank, up to +10%. Its
+    spell is aura 156 "Mod All Reputation Gained by %", base points 10. [L] It boosts writs, the Notarized Shipping
+    Container and probably the Shipping Label quest; crate turn-ins give no reputation, so it does nothing there.
+    https://www.wowhead.com/forever/spell=1225485 , https://www.warcrafttavern.com/forever/guides/legacy/
+  - **Performance Bonus** (spell 1225456, Professions tree, 3 ranks): each crate turn-in has a 5% chance per rank of
+    100% more Favor (up to 15%). Its spell is a dummy aura, base points 15, so the effect is server-side. [L]
+    Expected Favor multiplier 1 + 0.05 × rank. https://conquestcapped.com/guides/wow-forever/wow-forever-merchants-favor/
+  - The Human racial Diplomacy (+10% rep) is removed in Forever (spell 20599 is not in the build). [L]
+  - Bartering (Professions, 2 ranks): -5% gold price at vendors per rank; no rep or Favor effect. [L]
+  - One guide lists writ rep with +10% as 82/138/220 for 75/125/200; the rounding of half values is unverified. [U]
+  - **Reading the ranks.** Legacy talents are a C_Traits tree. For each tree 1187/1188/1189
+    (`Constants.LegacyConsts.LEGACY_TREE_*_ID`): `C_Traits.GetConfigIDByTreeID(tree)`, `C_Traits.GetTreeNodes(tree)`,
+    then per node `GetNodeInfo(config, node).activeRank` and `GetEntryInfo` → `GetDefinitionInfo(...).spellID` to find
+    the talent. Blizzard's micro menu reads a Legacy rank the same way (Gethe/wow-ui-source, forever branch,
+    `Blizzard_MicroMenu/Camelot/MainMenuBarMicroButtonsOverrides.lua`), and Questie reads Diplomat by spell ID. [C]
+    for the API; untested in game by this project until the M1 run.
 - **Account scope.** Whether Favor and rep are per character or account-wide is not established. Most sources say per character. [U]
 - **Favor rewards as a gold source.** Whether Favor vendor rewards (recipes) are BoP or BoE is unknown, so a Favor-to-gold route through resold recipes is unproven. [U]
 - **Values may change.** Blizzard said on Nov 19 that it is "taking a hard look" at the trade factions. [C] https://www.warcrafttavern.com/forever/news/blizzard-taking-a-hard-look-at-merchants-favor-factions-in-wow-forever/

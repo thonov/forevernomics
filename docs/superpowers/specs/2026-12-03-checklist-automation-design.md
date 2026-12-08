@@ -132,7 +132,8 @@ load it before Forevernomics, so its error capture is in place before Forevernom
     2586/2587, and counts of watched items (the watch list comes from `Checklist.lua`: empty and sealed crates, Coin
     Pouches, receipt 262902 and its container 262917, Shipping Label 280179). On any change to those, write one record of
     everything that changed within a short window, with the quest ID if a quest was turned in, whether a merchant was
-    open, and whether Diplomat (spell 1225485) is known. Attribution is `ingest`'s job.
+    open, whether Diplomat (spell 1225485) is known, and the Legacy talent ranks of Diplomat and Performance Bonus
+    (spell 1225456) read from the Legacy talent trees (`talents`, added 2026-12-08). Attribution is `ingest`'s job.
   - *Auction House:* on open, record map ID, zone and subzone texts and faction, then run `/fn probe ah` automatically
     (its `P04` lands in `probeLog` as today).
   - *Auction listings:* when the developer posts an auction, record item, quantity, price and the AH's map ID, so a

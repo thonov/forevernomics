@@ -74,7 +74,8 @@ def test_helper_texts_link_items_instead_of_ids():
                               "click what filled it")
     assert rows["8"].text == "Open a vendor that sells {item:3372}"
     assert "{item:284584}, {item:284585}, {item:284586}" in rows["9.11"].text
-    assert rows["9a-b"].text.startswith("Buy {item:262902}, use it on an empty crate, turn in {item:262917};")
+    assert rows["9a-b"].text.startswith("Buy {item:262902}, use it on an empty {item:248682} (any empty crate works), "
+                                        "turn in {item:262917};")
     for r in m1.ROWS:   # every item ID in a helper text is a marker
         assert not re.search(r"(?<!item:)\b\d{4,}\b", r.text), r.id
 

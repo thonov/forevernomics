@@ -50,7 +50,10 @@ local function copyText(which)
 end
 
 -- Items the last render showed without a link (not loaded yet): their GET_ITEM_INFO_RECEIVED draws again.
-local waiting, redrawQueued = {}, false
+-- A missed or failed load is retried a few times; tries counts the renders each item was still missing in.
+local waiting, tries = {}, {}
+local queued = {} -- [reason] = true while a redraw for it waits: "loaded" or "retry"
+local RETRIES, RETRY_SECONDS = 3, 2
 
 local function linkOf(kind, id)
   local API = ns.API
@@ -68,10 +71,28 @@ end
 -- Rows the player opened or closed with their +/- button: [row id] = { status, open } (see Panel.Model).
 local shown = {}
 
-local function render()
+local render
+
+-- One queued redraw per reason: later requests for the same reason are folded into it.
+local function queueRedraw(reason, seconds)
+  if queued[reason] then return end
+  queued[reason] = true
+  ns.API.After(seconds, function()
+    queued[reason] = nil
+    protect(render)
+  end)
+end
+
+render = function()
   local _, errors = ns.Store.Since(ns.Store.Session())
   waiting = {}
   view:Render(ns.Panel.Model(ns.Checklist, errors, linkOf, shown))
+  local again = false
+  for id in pairs(waiting) do
+    tries[id] = (tries[id] or 0) + 1
+    if tries[id] <= RETRIES then again = true end
+  end
+  if again then queueRedraw("retry", RETRY_SECONDS) end
 end
 
 -- A panel button: a footer button opens the copy box; a row button runs its action, then the panel is
@@ -106,14 +127,10 @@ local function ensureView()
 end
 
 -- Several items load at once: one redraw shortly after the first of them. A failed load (no such item)
--- draws nothing, so it is not requested again in a loop.
+-- draws nothing itself; the bounded retries above ask once more.
 Init.On("GET_ITEM_INFO_RECEIVED", function(_, id, success)
-  if success ~= true or not view or redrawQueued or not waiting[tonumber(id)] then return end
-  redrawQueued = true
-  ns.API.After(0.2, function()
-    redrawQueued = false
-    protect(render)
-  end)
+  if success ~= true or not view or not waiting[tonumber(id)] then return end
+  queueRedraw("loaded", 0.2)
 end)
 
 local COPY = { copy = "session", errors = "errors", last = "last" }

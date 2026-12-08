@@ -26,6 +26,9 @@ FACTION_WRITS = (264136, 264139, 264156, 264159)
 SEALED = range(248765, 248780)
 POUCHES = (284584, 284585, 284586)
 RECEIPT, CONTAINER, LABEL = 262902, 262917, 280179
+# [L] docs/research/favor-system.md, receipt section: the receipt works on any empty crate; the helper links
+# the lowest tier, Waylaid Crate: Apprentice Herbs
+EMPTY_CRATE = 248682
 # [U] docs/research/favor-system.md, receipt section: the quest that turns in the Notarized Shipping Container
 CONTAINER_QUEST = 93862
 FAVOR = 3402
@@ -1034,8 +1037,8 @@ ROWS: tuple[Row, ...] = (
                                     "least 3 seconds apart (two or more per tier)", "E", _PASSIVE, _pouch_value),
     Row("9a-a", "Pouch IDs", "Turn in writs (each gives a pouch), one at a time, at least 3 seconds apart", "E",
         _PASSIVE, _pouch_ids),
-    Row("9a-b", "Receipt", f"Buy {item(RECEIPT)}, use it on an empty crate, turn in {item(CONTAINER)}; at least 3 "
-                           "seconds between steps", "E", _PASSIVE, _receipt),
+    Row("9a-b", "Receipt", f"Buy {item(RECEIPT)}, use it on an empty {item(EMPTY_CRATE)} (any empty crate works), "
+                           f"turn in {item(CONTAINER)}; at least 3 seconds between steps", "E", _PASSIVE, _receipt),
     Row("9a-c", "First crate", "Not possible on this character", "E", _PASSIVE, _first_crate),
     Row("9a-d", "Names", "Press Read", "E",
         Action("read", reads=(("currency", FAVOR), ("faction", 2586), ("faction", 2587))), _names),

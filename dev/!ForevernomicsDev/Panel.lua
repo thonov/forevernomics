@@ -55,8 +55,10 @@ local function linkerOf(row, linkOf)
     elseif hasName then
       shown[m.key], plainText[m.key] = name, name
     else
-      shown[m.key] = m.kind .. " " .. m.id
-      plainText[m.key] = shown[m.key]
+      plainText[m.key] = m.kind .. " " .. m.id
+      -- An item the game has not loaded yet is still a link: its tooltip and click load the item.
+      shown[m.key] = m.kind == "item" and "|cffffffff|Hitem:" .. m.id .. "|h[item " .. m.id .. "]|h|r"
+        or plainText[m.key]
     end
     if hasName then
       names[m.key] = name

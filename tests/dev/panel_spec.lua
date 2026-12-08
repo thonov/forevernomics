@@ -112,11 +112,21 @@ describe("panel model", function()
     assert.same({ true, false, false, false }, rows({ ["2"] = { status = "open", open = true } }))
   end)
 
-  it("shows item <id> while the game loads the item", function()
+  it("links an item the game has not loaded yet, under its ID", function()
     local ns = dev.boot()
-    local checklist = { rows = { { id = "8", label = "Vial", text = "sells {item:3372}", action = "passive" } } }
-    assert.equals("sells item 3372", ns.Panel.Model(checklist, {}, function() return nil end).rows[1].text)
-    assert.equals("sells item 3372", ns.Panel.Model(checklist, {}).rows[1].text)
+    local checklist = { rows = { { id = "8", label = "Vial", text = "sells {item:3372}", action = "answer",
+                                   questions = { { subject = "3372", label = "{item:3372}",
+                                                   choices = { { key = "a", label = "{item:3372} sold" } } } } } } }
+    local LOADING = "|cffffffff|Hitem:3372|h[item 3372]|h|r"
+    local row = ns.Panel.Model(checklist, {}, function() return nil end).rows[1]
+    assert.equals("sells " .. LOADING, row.text)
+    assert.equals("sells " .. LOADING, ns.Panel.Model(checklist, {}).rows[1].text)
+    -- buttons cannot be clicked as links: they keep the plain text
+    assert.equals("item 3372: item 3372 sold", row.buttons[1].label)
+    assert.equals(LOADING, row.buttons[1].question)
+    -- currencies and factions without a name stay plain text
+    local other = { rows = { { id = "9", label = "N", text = "{currency:3402} {faction:2586}", action = "passive" } } }
+    assert.equals("currency 3402 faction 2586", ns.Panel.Model(other, {}).rows[1].text)
   end)
 
   it("has footer buttons that open the copy box, with the error count", function()
@@ -248,21 +258,37 @@ describe("/fnd", function()
     local _, fake = boot({ checklist = list })
     fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- no panel yet: nothing to draw
     slash(fake, "")
-    assert.equals("sells item 3372", fake.ctl.panel.model.rows[1].text)
+    assert.equals("sells |cffffffff|Hitem:3372|h[item 3372]|h|r", fake.ctl.panel.model.rows[1].text)
     assert.same({ 3372 }, fake.ctl.itemRequests)
     fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 999, true)    -- an item the panel does not show
-    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, false)  -- a failed load: no redraw, so no request loop
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, false)  -- a failed load draws nothing itself
     fake.ctl.advance(1)
     assert.equals(1, fake.ctl.panel.renders)
     fake.ctl.state.itemInfo[3372] = { name = "Leaded Vial", link = "|Hitem:3372|h[Leaded Vial]|h" }
     fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)
     fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- queued once
-    fake.ctl.advance(1)
+    fake.ctl.advance(0.5)
     assert.equals(2, fake.ctl.panel.renders)
     assert.equals("sells |Hitem:3372|h[Leaded Vial]|h", fake.ctl.panel.model.rows[1].text)
-    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- shown now: nothing waits
-    fake.ctl.advance(1)
-    assert.equals(2, fake.ctl.panel.renders)
+    fake.ctl.advance(1)                                    -- the retry queued by the first draw
+    assert.equals(3, fake.ctl.panel.renders)
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 3372, true)   -- shown now: nothing waits, nothing retries
+    fake.ctl.advance(10)
+    assert.equals(3, fake.ctl.panel.renders)
+  end)
+
+  it("asks again for an item that did not load, a few times only", function()
+    local list = { rows = { { id = "9a-b", label = "Receipt", text = "buy {item:262902}", action = "passive" } } }
+    local _, fake = boot({ checklist = list })
+    slash(fake, "")
+    fake.ctl.fire("GET_ITEM_INFO_RECEIVED", 262902, false)   -- no event at all would look the same
+    fake.ctl.advance(60)
+    assert.equals(4, fake.ctl.panel.renders)                 -- the first draw and three retries
+    assert.same({ 262902, 262902, 262902, 262902 }, fake.ctl.itemRequests)
+    fake.ctl.state.itemInfo[262902] = { name = "Forged Delivery Receipt",
+                                        link = "|Hitem:262902|h[Forged Delivery Receipt]|h" }
+    slash(fake, "")                                          -- opening the panel again still shows it
+    assert.equals("buy |Hitem:262902|h[Forged Delivery Receipt]|h", fake.ctl.panel.model.rows[1].text)
   end)
 
   it("opens the copy box with errors or the last output", function()

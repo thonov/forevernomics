@@ -30,8 +30,10 @@ class Pin:
 
 
 def _equivalent(path, name: str, s: dict) -> tuple[str, ...]:
-    raw = s.get("equivalent", [])
     where = f"{Path(path).name}: sources.{name}.equivalent"
+    if "equivalent" in s and s.get("kind") != "wago-db2":
+        raise GenError(f"{where}: only a wago-db2 pin can list equivalent builds")
+    raw = s.get("equivalent", [])
     if not isinstance(raw, list):
         raise GenError(f"{where}: must be a list of build strings")
     for b in raw:

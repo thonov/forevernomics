@@ -347,6 +347,15 @@ def test_pin_refuses_a_bad_equivalent_list(tmp_path, bad):
         load_pins(_pins_file(tmp_path, {"equivalent": bad}))
 
 
+def test_pin_refuses_equivalent_on_a_non_wago_pin(tmp_path):
+    doc = json.loads(SOURCES.read_text(encoding="utf-8"))
+    doc["sources"]["warlune"]["equivalent"] = []
+    p = tmp_path / "sources.json"
+    p.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    with pytest.raises(GenError, match="sources.warlune.equivalent: only a wago-db2 pin"):
+        load_pins(p)
+
+
 def test_pin_refuses_its_own_ref_as_equivalent(tmp_path):
     doc = json.loads(SOURCES.read_text(encoding="utf-8"))
     ref = doc["sources"]["wago"]["ref"]

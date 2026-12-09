@@ -54,7 +54,7 @@
 
 ### Task 2: Equivalent client builds
 
-**Files:** `tools/gendata/sources.py` (Pin gains `equivalent: tuple[str, ...] = ()`, read from the optional `equivalent` list), `tools/gendata/build.py` (Meta `equivalentBuilds` list, wago mode only, emitted only when non-empty; part of the stamp via the pins doc already), `tools/gendata/ingest/context.py` (`Context.builds: frozenset[str]` = clientBuild plus Meta.equivalentBuilds; `of()` keeps records whose build is in it; `foreign()` the rest with a build), tests in `test_sources.py`, `test_build.py`, `test_ingest_model.py`, `test_ingest_run.py`.
+**Files:** `tools/gendata/sources.py` (Pin gains `equivalent: tuple[str, ...] = ()`, read from the optional `equivalent` list), `tools/gendata/build.py` (Meta `equivalentBuilds` list, wago mode only, emitted only when non-empty; a non-empty list is hashed into the wago stamp entry by `compute_stamp`, so editing it makes `verify` report stale data; only a wago-db2 pin may carry the list), `tools/gendata/ingest/context.py` (`Context.builds: frozenset[str]` = clientBuild plus Meta.equivalentBuilds; `of()` keeps records whose build is in it; `foreign()` the rest with a build), tests in `test_sources.py`, `test_build.py`, `test_ingest_model.py`, `test_ingest_run.py`.
 
 - [ ] Step 1: tests: pin with/without `equivalent`; Meta emits the list; `of()` accepts an equivalent build and `foreign()` excludes it; the run summary no longer reports equivalent records as foreign.
 - [ ] Step 2: implement; `_version` row (m1.py) passes when the client build is the data build or an equivalent one, and the data tables equal the data build (test it).

@@ -567,6 +567,11 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
+def _ignored(counts: Counter, word: str) -> list[str]:
+    """Evidence lines for records a hotfix cut off, one per hotfix id."""
+    return [f"{_plural(n, word)} before hotfix {hid} ignored" for hid, n in sorted(counts.items())]
+
+
 def _performance(ranks: set) -> str:
     known = sorted(r for r in ranks if r is not None)
     if None in ranks or not known:
@@ -595,14 +600,46 @@ def _crate_favor(ctx: Context) -> Verdict:
     i, events = _events(ctx)
     b = ctx.build
     crates = ctx.tables.get("Crates", {})
+    members: dict[tuple, list[int]] = {}
+    for cid, c in crates.items():
+        if isinstance(c, dict):
+            members.setdefault((c.get("tier"), c.get("quality")), []).append(cid)
+
+    def stale(r: dict, g: tuple) -> str | None:
+        """The id of a hotfix touching the Favor of a crate in group g that the record predates, or None."""
+        for cid in sorted(members.get(g, [])):
+            path = f"Crates.{cid}.favor"
+            if ctx.stale(r, path):
+                return ctx.hotfixes.latest_id(path)
+        return None
+
     learned: dict[int, list[tuple]] = {}
-    for _, ev in events:
+    cut: dict[int, list[tuple]] = {}   # sealed -> groups of the fills a hotfix cut off
+    fills_ignored: Counter = Counter()
+    for r, ev in events:
         if isinstance(ev, Fill):
             c = crates.get(ev.crate) or {}
             g = (c.get("tier"), c.get("quality"))
+            hid = stale(r, g)
+            if hid is not None:
+                fills_ignored[hid] += 1
+                cut.setdefault(ev.sealed, []).append(g)
+                continue
             if g not in learned.setdefault(ev.sealed, []):
                 learned[ev.sealed].append(g)
-    turnins = [(r, ev) for r, ev in events if isinstance(ev, TurnIn)]
+    turnins = []
+    turnins_ignored: Counter = Counter()
+    for r, ev in events:
+        if not isinstance(ev, TurnIn):
+            continue
+        # its group: from the kept fills; a sealed item seen only in cut-off fills takes those groups
+        groups = learned.get(ev.sealed) or cut.get(ev.sealed, [])
+        hid = next((h for h in (stale(r, g) for g in groups) if h is not None), None)
+        if hid is not None:
+            turnins_ignored[hid] += 1
+            continue
+        turnins.append((r, ev))
+    evidence = _ignored(fills_ignored, "fill") + _ignored(turnins_ignored, "turn-in")
     findings = [f"sealed {ev.sealed} turned in for {ev.favor} Favor (t={r['t']})" for r, ev in turnins
                 if ev.sealed in BLUE_SEALED or ev.sealed not in learned]
     lines, mixed = _unexplained("9.7", events, i)
@@ -614,7 +651,7 @@ def _crate_favor(ctx: Context) -> Verdict:
         for s in conflicts:
             groups = " and ".join(f"{t} {q}" for t, q in learned[s])
             notes.append(f"sealed {item(s)} filled from crates of {groups}; check in game")
-        return Verdict("needs you", "; ".join(notes + lines), findings=findings)
+        return Verdict("needs you", "; ".join(notes + lines), findings=findings, evidence=evidence)
     samples: dict[tuple, list[TurnIn]] = {}
     for _, ev in turnins:
         if ev.sealed not in learned:
@@ -676,7 +713,7 @@ def _crate_favor(ctx: Context) -> Verdict:
     if not statuses:
         notes.insert(0, "no sealed crate turned in yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
-                   findings=findings)
+                   findings=findings, evidence=evidence)
 
 
 def _writ_pouches(ctx: Context, events: list) -> tuple[dict[str, dict[int, int]], list[str]]:
@@ -744,10 +781,16 @@ def _pouch_value(ctx: Context) -> Verdict:
     statuses: list[str] = ["unattributed"] if mixed else []
     notes, edits = [], []
     openings: dict[str, list[int]] = {}
-    for _, ev in events:
+    ignored: Counter = Counter()   # hotfix id -> openings before it
+    for r, ev in events:
         if not isinstance(ev, Pouch):
             continue
         tiers = tiers_of.get(ev.item, set())
+        if len(tiers) == 1:
+            path = f"Rewards.{next(iter(tiers))}.pouchCopper"
+            if ctx.stale(r, path):
+                ignored[ctx.hotfixes.latest_id(path)] += 1
+                continue
         if len(tiers) != 1:
             statuses.append("unattributed")
             text = (f"pouch {item(ev.item)} has no tier: turn in a writ that gives it (row 9a-a)" if not tiers
@@ -776,7 +819,8 @@ def _pouch_value(ctx: Context) -> Verdict:
         edits.append(Measured(f"Rewards.{tier}.pouchCopper", v, reason, conf))
     if not statuses:
         notes.insert(0, "no Coin Pouch opened yet")
-    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits)
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   evidence=_ignored(ignored, "opening"))
 
 
 _MIN_STANDING = "M1 follow-up: receipt minStanding (buying above Friendly cannot prove the minimum)"

@@ -1,6 +1,6 @@
 import pytest
 
-from devwatch_util import error, record
+from devwatch_util import error, record, write_hotfixes
 from gendata import checks
 from gendata.ingest.context import Context
 from gendata.ingest.model import as_list, combine
@@ -127,3 +127,31 @@ def test_context_without_equivalent_builds(ingest_env):
     ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
     assert ctx.builds == frozenset({"1.60.1.fixture"})
     assert [r["id"] for r in ctx.foreign()] == [recs[1]["id"]]
+
+
+# -- hotfix cut-offs ------------------------------------------------------------------------------------------
+
+def test_context_fresh_and_since(ingest_env):
+    write_hotfixes(ingest_env.hotfixes,
+                   ("old", 500, [], ["Rewards.Expert.pouchCopper"]),
+                   ("new", 1000, [("Rewards.Expert.rep", 225)], ["Crates.*.favor"]))
+    ctx = Context.load([], ingest_env.data, ingest_env.hand, hotfix_file=ingest_env.hotfixes)
+    assert ctx.hotfixes.latest_id("Rewards.Expert.rep") == "new"
+    assert (ctx.since("Rewards.Expert.rep"), ctx.since("Rewards.Expert.pouchCopper"),
+            ctx.since("Crates.248690.favor"), ctx.since("Rewards.Expert.pouchItem")) == (1000, 500, 1000, None)
+    path = "Rewards.Expert.rep"
+    assert not ctx.fresh(record("change", {}, t=None), path)      # no time: pre-hotfix
+    assert not ctx.fresh(record("change", {}, t=999), path)
+    assert ctx.fresh(record("change", {}, t=1000), path)           # exactly at the cut-off: fresh
+    assert ctx.fresh(record("change", {}, t=1001), path)
+    untouched = "Rewards.Expert.pouchItem"
+    assert ctx.fresh(record("change", {}, t=1), untouched)
+    assert not ctx.fresh(record("change", {}, t=None), untouched)  # the rule as specified: no time is never fresh
+    assert ctx.stale(record("change", {}, t=999), path) and not ctx.stale(record("change", {}, t=None), untouched)
+
+
+def test_context_without_hotfix_file_has_an_empty_log(ingest_env):
+    ctx = Context.load([], ingest_env.data, ingest_env.hand)
+    assert ctx.hotfixes.entries == () and ctx.since("Rewards.Expert.rep") is None
+    ctx = Context.load([], ingest_env.data, ingest_env.hand, hotfix_file=ingest_env.data / "none.json")
+    assert ctx.hotfixes.entries == ()

@@ -209,7 +209,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
     new = sorted((by_key[k] for k in new_keys), key=record_order)
 
     # 2. judge
-    ctx = Context.load(records, paths.data, paths.hand)
+    ctx = Context.load(records, paths.data, paths.hand, paths.hotfixes)
     verdicts: dict[str, Verdict] = {r.id: r.judge(ctx) for r in mod.ROWS if r.id != SIGNOFF_ROW}
 
     # 3. edits

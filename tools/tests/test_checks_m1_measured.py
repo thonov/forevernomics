@@ -1,6 +1,6 @@
 import json
 
-from devwatch_util import record
+from devwatch_util import record, write_hotfixes
 
 from gendata.checks import m1
 from gendata.ingest.context import Context
@@ -14,7 +14,7 @@ def ch(items=None, **kw):
 def context(recs, env):
     for i, r in enumerate(recs):
         r.setdefault("key", f"k{i:03}")
-    return Context.load(recs, env.data, env.hand)
+    return Context.load(recs, env.data, env.hand, hotfix_file=env.hotfixes)
 
 
 def judge(row_id, recs, env):
@@ -504,3 +504,39 @@ def test_foreign_build_sale_is_not_judged(ingest_env):
     recs = [dict(r, build="1.60.1.99999") for r in horde()]
     v = judge("9.3", recs, ingest_env)
     assert v.status == "open" and v.edits == []
+
+
+# -- hotfix cut-offs ------------------------------------------------------------------------------------------
+
+def test_pouch_openings_before_a_hotfix_are_ignored(ingest_env):
+    recs = [writ(t=900), pouch(7000, 950), pouch(18000, 1000), pouch(18000, 1010)]
+    v = judge("9.11", recs, ingest_env)                           # no hotfix: the old opening disagrees
+    assert v.edits[0].confidence == "L"
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Rewards.Expert.pouchCopper"]))
+    v = judge("9.11", recs, ingest_env)   # the writ before the hotfix still maps the pouch to its tier
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchCopper", 18000)}
+    assert v.edits[0].confidence == "C" and v.edits[0].reason == "measured in game 1.60.1.fixture: 2 openings, all 18000"
+    assert v.evidence == ["1 opening before hotfix hf1 ignored"]
+    untimed = dict(pouch(7000, 1020), t=None)
+    v = judge("9.11", recs + [untimed], ingest_env)
+    assert pv(v) == {("Rewards.Expert.pouchCopper", 18000)} and v.evidence == ["2 openings before hotfix hf1 ignored"]
+
+
+def test_pouch_openings_of_an_untouched_tier_are_kept(ingest_env):
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 5000, [], ["Rewards.Artisan.pouchCopper"]))
+    v = judge("9.11", [writ(), pouch(7509, 1000), pouch(7509, 1010)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchCopper", 7509)} and v.evidence == []
+
+
+def test_crate_fills_and_turnins_before_a_hotfix_are_ignored(ingest_env):
+    bugged = change({"248690": -1, "248765": 1}, t=900)        # before the fix: a lower-tier sealed crate
+    apprentice = [change({"248682": -1, "248765": 1}, t=900),
+                  change({"248765": -1}, t=910, favor=5, **R0), change({"248765": -1}, t=920, favor=5, **R0)]
+    expert = [fill(t=1000), turnin(15, 1010, **R0), turnin(15, 1020, **R0)]
+    recs = [bugged, turnin(10, 950, **R0)] + apprentice + expert
+    assert judge("9.7", recs, ingest_env).status == "needs you"   # no hotfix: 248765 filled from two groups
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Crates.248690.favor"]))
+    v = judge("9.7", recs, ingest_env)
+    assert v.status == "pass", v.note
+    assert pv(v) == {("Crates.248690.favor", 15), ("Crates.248682.favor", 5)}
+    assert v.evidence == ["1 fill before hotfix hf1 ignored", "1 turn-in before hotfix hf1 ignored"]

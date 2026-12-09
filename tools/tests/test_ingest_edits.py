@@ -14,6 +14,8 @@ from gendata.ingest.edits import (
 from gendata.model import GenError
 from gendata.overrides import TEMPLATE, load_overrides, parse_overrides
 
+from devwatch_util import write_hotfixes
+
 REPO = Path(__file__).resolve().parents[2]
 FIX = Path(__file__).parent / "fixtures"
 NOTE = "In-game check 1.60.1.fixture, row 9.3 (docs/checklists/m1.md)."
@@ -78,7 +80,8 @@ def test_confirm_of_a_hand_value_writes_its_C_key_and_notes(ingest_env):
     assert doc["confidence"]["data"]["Fees.Horde.cut"] == "C" and doc["fees"]["data"]["Horde"]["cut"] == 0.05
     assert doc["fees"]["source"].endswith(" " + NOTE) and doc["confidence"]["source"].endswith(" " + NOTE)
     assert ledger(ingest_env)["Fees.Horde.cut"] == {"value": '{"confidence": "C", "value": 0.05}', "old": 0.05,
-        "new": 0.05, "confidence": "C", "correct": False, "row": "9.3", "build": "1.60.1.fixture"}
+        "new": 0.05, "confidence": "C", "correct": False, "row": "9.3", "build": "1.60.1.fixture",
+        "hotfix": None}
 
 
 def test_unchanged_waylay_value_gets_a_C_key_not_an_override(ingest_env):
@@ -428,3 +431,46 @@ def test_an_L_mean_never_refines_over_a_hand_edit(ingest_env):
     assert len(conflicts) == 1 and conflicts[0].startswith(f"{path}: ingest set 7600 (L) in row 9.11")
     assert ed.finish() == [] and ov.read_bytes() == before
     assert ledger(ingest_env)[path]["new"] == 7600
+
+
+# -- hotfix cut-offs in the ledger ----------------------------------------------------------------------------
+
+def hot_editor(env):
+    return Editor(Context.load([], env.data, env.hand, hotfix_file=env.hotfixes), env, env.state / "applied.json")
+
+
+def test_a_ledger_entry_from_before_a_hotfix_no_longer_conflicts(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "all 7600")]); ed.finish()
+    assert ledger(ingest_env)[path]["hotfix"] is None
+    ed = hot_editor(ingest_env)                  # no hotfix yet: still a conflict
+    conflicts, _ = ed.apply("9.11", [Measured(path, 18000, "all 18000")])
+    assert len(conflicts) == 1
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], [path]))
+    ed = hot_editor(ingest_env)
+    assert ed.apply("9.11", [Measured(path, 18000, "all 18000")]) == ([], True)
+    assert ed.finish() == ["Data/Overrides.lua"] and ed.conflicts == []
+    e = ledger(ingest_env)[path]
+    assert (e["new"], e["hotfix"], e["row"]) == (18000, "hf1", "9.11")
+    assert load_overrides(ingest_env.data / "Overrides.lua")[path].value == 18000
+    ed = hot_editor(ingest_env)                  # written under hf1: binding again
+    conflicts, _ = ed.apply("9.11", [Measured(path, 19000, "all 19000")])
+    assert len(conflicts) == 1
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], [path]), ("hf2", 3000, [], ["Rewards.*.pouchCopper"]))
+    ed = hot_editor(ingest_env)                  # a later hotfix touching the path voids it again
+    assert ed.apply("9.11", [Measured(path, 19000, "all 19000")]) == ([], True)
+    ed.finish()
+    assert ledger(ingest_env)[path]["hotfix"] == "hf2"
+
+
+def test_a_hotfix_on_another_path_keeps_the_entry_binding(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    ed = editor(ingest_env); ed.apply("9.11", [Measured(path, 7600, "all 7600")]); ed.finish()
+    led = ingest_env.state / "applied.json"   # an entry saved before ledgers had a hotfix key
+    doc = json.loads(led.read_text(encoding="utf-8"))
+    del doc["entries"][path]["hotfix"]
+    led.write_text(json.dumps(doc), encoding="utf-8")
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], ["Rewards.Artisan.pouchCopper"]))
+    ed = hot_editor(ingest_env)
+    conflicts, _ = ed.apply("9.11", [Measured(path, 18000, "all 18000")])
+    assert len(conflicts) == 1

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
-from devwatch_util import make_wtf, record
+from devwatch_util import make_wtf, record, write_hotfixes
 
 from gendata import build as build_mod
 from gendata import cli
@@ -395,3 +395,23 @@ def test_equivalent_build_is_applied_not_reported(ingest_env):
     assert code == 0
     assert "reported only" not in report
     assert re.search(r"^PASS +4 +Ore fill", report, re.M)
+
+
+def test_a_hotfix_lets_ingest_measure_a_path_again(ingest_env):
+    writ = record("change", {"money": 0, "favor": 0, "rep": {"2587": 125}, "items": {"284585": 1, "10498": -1},
+                             "merchant": False, "diplomat": False, "quests": [94289]}, t=900)
+    old = [writ, _pouch_change(7600, 1000), _pouch_change(7600, 1010)]
+    make_wtf(ingest_env.wtf.parent, old)
+    code, _ = run_ingest(ingest_env, "m1")
+    assert code == 0
+    ledger = json.loads((ingest_env.state / "applied.json").read_text(encoding="utf-8"))["entries"]
+    assert ledger["Rewards.Expert.pouchCopper"]["hotfix"] is None
+    new = [_pouch_change(18000, 2000), _pouch_change(18000, 2010)]
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], ["Rewards.Expert.pouchCopper"]))
+    make_wtf(ingest_env.wtf.parent, old + new)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and "ingest set" not in report
+    assert re.search(r"^DIFFERS +9\.11 +Coin Pouch value: Expert: 18000 copper", report, re.M)
+    assert "9.11: 2 openings before hotfix hf1 ignored" in ingest_env.checklist_md.read_text(encoding="utf-8")
+    ledger = json.loads((ingest_env.state / "applied.json").read_text(encoding="utf-8"))["entries"]
+    assert (ledger["Rewards.Expert.pouchCopper"]["new"], ledger["Rewards.Expert.pouchCopper"]["hotfix"]) == (18000, "hf1")

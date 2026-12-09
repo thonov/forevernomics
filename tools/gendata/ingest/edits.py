@@ -4,6 +4,10 @@ Judges report measurements (`Measured`: "the game shows `value` at data path `pa
 (`HandValue`). The `Editor` compares them with the current data and its ledger, decides what to write,
 writes `tools/hand_data.json` and `Data/Overrides.lua` surgically, and keeps one ledger entry per data path so a
 second run over the same evidence changes nothing and never revises an edit it made.
+
+Each ledger entry records the id of the latest hotfix (`tools/hotfixes.json`) touching its path when it was
+written (`"hotfix"`; a missing key counts as none). When a later hotfix touches the path, the ids differ and
+the entry is ignored, as if absent: the value may be measured again and the entry is rewritten.
 """
 from __future__ import annotations
 
@@ -256,13 +260,20 @@ class Editor:
             return _norm(self.ctx.overrides[path].value)
         return _norm(_current(self.ctx, path, self._hand))
 
+    def _hotfix(self, e: Measured | HandValue) -> str | None:
+        """The id of the latest hotfix touching the edit's path (entries without one count as None)."""
+        return self.ctx.hotfixes.latest_id(e.path) if isinstance(e, Measured) else None
+
     def apply(self, row_id: str, edits: list) -> tuple[list[str], bool]:
         conflicts: list[str] = []
         any_correct = False
         for e in edits:
             key = ledger_key(e)
             c = e.confidence if isinstance(e, Measured) else "C"
+            hotfix = self._hotfix(e)
             entry = self.ledger.get(key)
+            if entry is not None and entry.get("hotfix") != hotfix:
+                entry = None   # written before the latest hotfix touching the path: void, as if absent
             refine = entry is not None and self._refines(row_id, key, entry, e)
             if entry is not None and not refine:
                 if entry["value"] == canonical(e):
@@ -302,7 +313,7 @@ class Editor:
             self.ledger[key] = {
                 "value": canonical(e), "old": old,
                 "new": None if value is DELETE else copy.deepcopy(value),
-                "confidence": c, "correct": correct, "row": row_id, "build": self.build,
+                "confidence": c, "correct": correct, "row": row_id, "build": self.build, "hotfix": hotfix,
             }
             self._touched[key] = row_id
             any_correct = any_correct or correct

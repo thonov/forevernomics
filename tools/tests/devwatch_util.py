@@ -1,4 +1,6 @@
-"""Test-only builders for helper records and a fake WTF folder."""
+"""Test-only builders for helper records, a fake WTF folder and a hotfix log."""
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from gendata.ingest.evidence import str_keys
@@ -19,7 +21,19 @@ def record(kind, data, *, t=1000, n=1, session=None, build="1.60.1.fixture", fac
             "faction": faction, "build": build, "data": _drop_none(str_keys(data))}
 
 
-def error(msg, stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture"):
+def write_hotfixes(path, *entries):
+    """Write a hotfix log. Each entry is (id, at as epoch seconds, [(set path, value)], [affects pattern])."""
+    doc = {"hotfixes": [
+        {"id": hid, "at": datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "source": "https://example.invalid/notes",
+         "set": [{"path": p, "value": v, "confidence": "L"} for p, v in sets],
+         "affects": list(affects)}
+        for hid, at, sets, affects in entries]}
+    Path(path).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return Path(path)
+
+
+def error(msg,stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture"):
     s = t if session is None else session
     id_ = f"{s}-e{n}"
     return {"key": f"err|{id_}", "id": id_, "session": s, "kind": "error", "t": t, "build": build,

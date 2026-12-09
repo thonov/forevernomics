@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from gendata.adapters.hand import confidence_for
+from gendata.hotfixes import EMPTY, HotfixLog, load_hotfixes
 from gendata.luaread import read_data_file
 from gendata.ingest.evidence import record_order
 from gendata.model import GenError
@@ -22,12 +23,14 @@ class Context:
     hand: dict
     build: str
     builds: frozenset[str] = frozenset()   # the data build plus Meta.equivalentBuilds
+    hotfixes: HotfixLog = EMPTY            # tools/hotfixes.json: per-path cut-offs for in-game evidence
 
     def __post_init__(self) -> None:
         self.builds = frozenset(self.builds) | {self.build}
 
     @classmethod
-    def load(cls, records: list[dict], data_dir: Path, hand_file: Path) -> "Context":
+    def load(cls, records: list[dict], data_dir: Path, hand_file: Path,
+             hotfix_file: Path | None = None) -> "Context":
         data_dir = Path(data_dir)
         tables: dict[str, Any] = {}
         for p in sorted(data_dir.glob("*.lua")):
@@ -50,7 +53,7 @@ class Context:
         if not isinstance(equivalent, list) or not all(isinstance(b, str) for b in equivalent):
             raise GenError("Data/Meta.lua: equivalentBuilds is not a list of builds")
         return cls(sorted(records, key=record_order), tables, overrides, hand, meta["clientBuild"],
-                   frozenset(equivalent))
+                   frozenset(equivalent), load_hotfixes(hotfix_file))
 
     def all(self, *kinds: str) -> list[dict]:
         return [r for r in self.records if r["kind"] in kinds]
@@ -70,6 +73,24 @@ class Context:
         r = latest([r for r in self.records if r["kind"] == "session" and r.get("faction")]) \
             or latest([r for r in self.records if r.get("faction")])
         return {"char": r["char"], "realm": r["realm"], "faction": r["faction"]} if r else None
+
+    def since(self, path: str) -> int | None:
+        """The latest hotfix instant (epoch) touching `path`, or None."""
+        return self.hotfixes.since(path)
+
+    def fresh(self, rec: dict, path: str) -> bool:
+        """The record can measure `path`: it has a time, at or after the latest hotfix touching the path.
+
+        A record without a time is never fresh, whatever the path."""
+        since = self.since(path)
+        return rec["t"] is not None and (since is None or rec["t"] >= since)
+
+    def stale(self, rec: dict, path: str) -> bool:
+        """A hotfix touches `path` and the record is not fresh for it: its evidence for the path is void.
+
+        Untouched paths keep every record, timed or not."""
+        return self.since(path) is not None and not self.fresh(rec, path)
+
     def label(self, path: str) -> str:
         if path in self.overrides:
             return self.overrides[path].confidence

@@ -361,3 +361,10 @@ def test_pin_refuses_its_own_ref_as_equivalent(tmp_path):
     ref = doc["sources"]["wago"]["ref"]
     with pytest.raises(GenError, match="sources.wago.equivalent: lists the pinned build"):
         load_pins(_pins_file(tmp_path, {"equivalent": [ref]}))
+
+
+def test_repo_wago_pin_is_71346_with_71309_equivalent():
+    _doc, pins = load_pins(SOURCES)
+    wago = pins["wago"]
+    assert wago.ref == "1.60.1.71346"
+    assert wago.equivalent == ("1.60.1.71309",)

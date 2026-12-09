@@ -1,0 +1,35 @@
+{
+  "hotfixes": [
+    {
+      "id": "2026-12-08",
+      "at": "2026-12-09T01:09:00Z",
+      "source": "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026",
+      "notes": "WoW: Forever hotfixes of 2026-12-08 (notes posted 2026-12-09 01:09 UTC). Craftsman's Writs are one-time quests (were daily). Writ rep Journeyman 175, Expert 225, Artisan 300 (were 75/125/200). Writ gold up to 1g/2.5g/6g (was up to 50s/1g/2g); pouchCopper is the old mean scaled by the new cap (U). Expert writs need level 20, Artisan writs level 35. New one-time quests: You're Hired! (after Shipping Label: 3 more stocked crates; 3000 rep, 25 Favor, a Sealed Journeyman Writ) and Special Deliveries (after You're Hired!: fulfil 3 writs; 4000 rep, 30 Favor, a choice of Sealed Writ). Crates filled with Wool, Silk, Mageweave or Runecloth, or Golden Power Cores, gave a lower-tier sealed crate than intended; fixed (affects only: their Favor evidence before the fix is void).",
+      "set": [
+        {"path": "Rewards.Journeyman.rep", "was": "75", "value": 175, "confidence": "L"},
+        {"path": "Rewards.Expert.rep", "was": "125", "value": 225, "confidence": "L"},
+        {"path": "Rewards.Artisan.rep", "was": "200", "value": 300, "confidence": "L"},
+        {"path": "Rewards.Journeyman.pouchCopper", "was": "3486", "value": 6972, "confidence": "U"},
+        {"path": "Rewards.Expert.pouchCopper", "was": "7509", "value": 18773, "confidence": "U"},
+        {"path": "Rewards.Artisan.pouchCopper", "was": "15047", "value": 45141, "confidence": "U"},
+        {"path": "Rewards.Expert.minLevel", "value": 20, "confidence": "L"},
+        {"path": "Rewards.Artisan.minLevel", "value": 35, "confidence": "L"},
+        {"path": "Rewards.writs.rule", "value": "once", "confidence": "L"},
+        {"path": "Rewards.youreHired.rep", "value": 3000, "confidence": "L"},
+        {"path": "Rewards.youreHired.favor", "value": 25, "confidence": "L"},
+        {"path": "Rewards.youreHired.crates", "value": 3, "confidence": "L"},
+        {"path": "Rewards.youreHired.item", "value": 262888, "confidence": "L"},
+        {"path": "Rewards.specialDeliveries.rep", "value": 4000, "confidence": "L"},
+        {"path": "Rewards.specialDeliveries.favor", "value": 30, "confidence": "L"},
+        {"path": "Rewards.specialDeliveries.writs", "value": 3, "confidence": "L"},
+        {"path": "Rewards.specialDeliveries.choice", "value": [262888, 262889, 262890], "confidence": "L"}
+      ],
+      "affects": [
+        "Crates.248688.favor",
+        "Crates.248693.favor",
+        "Crates.248698.favor",
+        "Crates.248707.favor"
+      ]
+    }
+  ]
+}

@@ -214,3 +214,35 @@ def test_same_instant_later_in_file_wins(tmp_path):
     log = load_hotfixes(write(tmp_path, {"hotfixes": [a, b]}))
     assert log.values("Rewards")["Rewards.Expert.rep"].value == 2
     assert log.latest_id("Rewards.Expert.rep") == "b"
+
+
+REPO_LOG = HERE.parents[1] / "tools" / "hotfixes.json"
+
+
+def test_repo_log_has_the_2026_12_08_entry():
+    log = load_hotfixes(REPO_LOG)
+    h = next(h for h in log.entries if h.id == "2026-12-08")
+    assert h.at == AT1
+    assert h.source.startswith("https://news.blizzard.com/")
+    got = {s.path: (s.value, s.confidence, s.was) for s in h.set}
+    assert got == {
+        "Rewards.Journeyman.rep": (175, "L", "75"),
+        "Rewards.Expert.rep": (225, "L", "125"),
+        "Rewards.Artisan.rep": (300, "L", "200"),
+        "Rewards.Journeyman.pouchCopper": (6972, "U", "3486"),
+        "Rewards.Expert.pouchCopper": (18773, "U", "7509"),
+        "Rewards.Artisan.pouchCopper": (45141, "U", "15047"),
+        "Rewards.Expert.minLevel": (20, "L", None),
+        "Rewards.Artisan.minLevel": (35, "L", None),
+        "Rewards.writs.rule": ("once", "L", None),
+        "Rewards.youreHired.rep": (3000, "L", None),
+        "Rewards.youreHired.favor": (25, "L", None),
+        "Rewards.youreHired.crates": (3, "L", None),
+        "Rewards.youreHired.item": (262888, "L", None),
+        "Rewards.specialDeliveries.rep": (4000, "L", None),
+        "Rewards.specialDeliveries.favor": (30, "L", None),
+        "Rewards.specialDeliveries.writs": (3, "L", None),
+        "Rewards.specialDeliveries.choice": ([262888, 262889, 262890], "L", None),
+    }
+    assert set(h.affects) == {"Crates.248688.favor", "Crates.248693.favor", "Crates.248698.favor",
+                              "Crates.248707.favor"}

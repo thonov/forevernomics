@@ -133,7 +133,9 @@ load it before Forevernomics, so its error capture is in place before Forevernom
     Pouches, receipt 262902 and its container 262917, Shipping Label 280179). On any change to those, write one record of
     everything that changed within a short window, with the quest ID if a quest was turned in, whether a merchant was
     open, whether Diplomat (spell 1225485) is known, and the Legacy talent ranks of Diplomat and Performance Bonus
-    (spell 1225456) read from the Legacy talent trees (`talents`, added 2026-12-08). Attribution is `ingest`'s job.
+    (spell 1225456) read from the Legacy talent trees (`talents`, added 2026-12-08), and the title of each turned-in
+    quest whose title is known (`titles = {[questID] = title}`, added 2026-12-09 for the one-time quests of the
+    2026-12-08 hotfix; no entry when the title is unknown). Attribution is `ingest`'s job.
   - *Auction House:* on open, record map ID, zone and subzone texts and faction, then run `/fn probe ah` automatically
     (its `P04` lands in `probeLog` as today).
   - *Auction listings:* when the developer posts an auction, record item, quantity, price and the AH's map ID, so a
@@ -143,7 +145,8 @@ load it before Forevernomics, so its error capture is in place before Forevernom
   - *Merchant:* on open, record each item's ID, price and stack size.
   - *Profession windows:* on open/update, record every visible recipe: spell or recipe ID, output item, yield min/max,
     reagents with quantities.
-  - *Quests:* record accepted quest IDs and writ items in bags, as supporting evidence for writ answers.
+  - *Quests:* record accepted quest IDs (with `title` when known, added 2026-12-09) and writ items in bags, as
+    supporting evidence for writ answers.
 - **Error capture:** chain the game error handler (keep and call the previous one; never swallow). Each error is saved
   with stack, addon version, client build and time. The panel shows a count of new errors and opens the copy box on click.
 - **Copy box:** a scrolling multi-line edit box with the text selected. Sources: the last command's output, new errors,
@@ -155,7 +158,9 @@ load it before Forevernomics, so its error capture is in place before Forevernom
 Thin: no parsing, no rules.
 
 - `-Game <Forever client folder>` the first time; remembered in a git-ignored `tools/.local/devwatch.json`.
-- On start: runs `ingest` once (this also writes `Checklist.lua`), then watches `WTF\Account\` recursively for
+- On start: runs `py tools\gen_data.py outdated` once (added 2026-12-09: a newer Forever build or changed upstream
+  files show in yellow with one beep, a failed check as a short note; it always goes on), then `ingest` once (this also
+  writes `Checklist.lua`), then watches `WTF\Account\` recursively for
   `Forevernomics.lua` and `!ForevernomicsDev.lua`, debounced (the game writes several files per `/reload`), and runs
   `py tools\gen_data.py ingest --wtf <WTF folder> --milestone m1` on each change.
 - Prints `ingest`'s report; beeps on a new Lua error or a build/verify failure.
@@ -183,8 +188,10 @@ Thin: no parsing, no rules.
 5. **Report** to the terminal and `tools/.cache/devwatch/last-report.txt`: one line per row (status, row, what was seen),
    new Lua errors with their first stack line, the files changed, build/verify result. Then write `Checklist.lua`.
 
-Rules: idempotent; never touches generated `Data/*.lua` except through `build`; records from a different client build
-than `Meta.clientBuild` are reported, not applied; a measurement that varies (pouches) follows m1.md's rule (C if every
+Rules: idempotent; never touches generated `Data/*.lua` except through `build`; records from a client build other than
+`Meta.clientBuild` or one of `Meta.equivalentBuilds` (added 2026-12-09) are reported, not applied; a record older than
+the latest `tools/hotfixes.json` entry touching the value it would measure (or with no time) is ignored for that value,
+and the row says how many it ignored; a measurement that varies (pouches) follows m1.md's rule (C if every
 opening gave the same amount, else the mean with L and the range in the reason). `ingest` never reverts or silently
 revises an edit it made: when later evidence contradicts it, the row becomes `needs you` with both observations. The
 m1.md evidence blocks (the old "paste here" blocks) are generated from the archive, so the committed checklist carries the
@@ -204,11 +211,13 @@ evidence.
 | 8 vial | open a vendor selling 3372 | merchant recorder | price / stack vs `Vendor[3372].price` |
 | 9.3 AH cut | list one item at each house; open the mailbox when the sale mail arrives | listing + invoice recorders | invoice tied to its listing's house; rate = cut / price per house → `fees` |
 | 9.7 crates | turn in crates | change recorder | a sealed crate (and its turn-in quest) is the same for every crate of one tier and colour, so a turn-in measures the whole group (for example 248690–248694) and writes all its `Crates.<id>.favor` overrides. Because a Performance Bonus can double a turn-in's Favor at random, `C` needs two turn-ins in a group that agree; a single turn-in, or one exactly double another, is reported, not applied. Groups with no `Crates` entry are reported in Findings. Silver → `perFavor` from agreeing turn-ins |
-| 9.11 pouches | open pouches | change recorder | money per tier → `Rewards.<tier>.pouchCopper` |
+| 9.11 pouches | open pouches | change recorder | money per tier → `Rewards.<tier>.pouchCopper`; openings before the latest hotfix touching it are ignored |
 | 9a-a pouch IDs | (same openings) | change recorder | item ID per tier → `pouchItem` |
 | 9a-b receipt | buy receipt 262902, use it, turn in the result | change recorder | the Favor drop with 262902 appearing at a merchant → `favor`; the rep from the 262917 turn-in → `rep`; `minStanding` is never confirmed automatically (buying above Friendly cannot prove the minimum) and is reported |
 | 9a-c first crate | nothing: the developer's only character has already turned in a crate | — | not built; the row is `not yet` and carried over (the first-crate bonus comes as Shipping Label 280179 and needs a fresh character) |
 | 9a-d names | press Read | `read` | names of currency 3402 and the character's own faction |
+| 9a-e writ rep (added 2026-12-09) | turn in writs, one at a time | change recorder | rep per tier, Diplomat worked back (rank unread: unattributed) → `Rewards.<tier>.rep`; turn-ins before the latest hotfix touching it are ignored |
+| 9a-f one-time quests (added 2026-12-09) | turn in "You're Hired!" and "Special Deliveries" | change recorder (quest titles) | rep (Diplomat worked back) and Favor → `Rewards.youreHired.*` / `Rewards.specialDeliveries.*`, and the quest ID; not part of the sign-off |
 | 10 sign-off | nothing | — | fills Findings and Carried-over; the developer reviews the diff |
 
 ### 5.6 Checklist document

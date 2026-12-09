@@ -85,6 +85,28 @@ describe("generated data", function()
     end
   end)
 
+  it("carries the 2026-12-08 hotfix values", function()
+    assert.equals("1.60.1.71346", Meta.clientBuild)
+    assert.same({ "1.60.1.71309" }, Meta.equivalentBuilds)
+    assert.is_string(Meta.sources.hotfixes)
+    local want = { Journeyman = { 175, 6972 }, Expert = { 225, 18773 }, Artisan = { 300, 45141 } }
+    for tier, v in pairs(want) do
+      assert.equals(v[1], Rewards[tier].rep, tier .. ": rep")
+      assert.equals(v[2], Rewards[tier].pouchCopper, tier .. ": pouchCopper")
+      assert.equals("L", Rewards[tier].conf.rep, tier .. ": rep conf")
+      assert.equals("U", Rewards[tier].conf.pouchCopper, tier .. ": pouchCopper conf")
+    end
+    assert.equals(20, Rewards.Expert.minLevel)
+    assert.equals(35, Rewards.Artisan.minLevel)
+    assert.equals("once", Rewards.writs.rule)
+    assert.same({ rep = 3000, favor = 25, crates = 3, item = 262888 },
+      { rep = Rewards.youreHired.rep, favor = Rewards.youreHired.favor,
+        crates = Rewards.youreHired.crates, item = Rewards.youreHired.item })
+    assert.same({ rep = 4000, favor = 30, writs = 3, choice = { 262888, 262889, 262890 } },
+      { rep = Rewards.specialDeliveries.rep, favor = Rewards.specialDeliveries.favor,
+        writs = Rewards.specialDeliveries.writs, choice = Rewards.specialDeliveries.choice })
+  end)
+
   it("tracked set carries the right levels and quantities", function()
     for id, c in pairs(Crates) do
       assert.same({ level = 0, maxNeededQty = 1 }, Tracked[id], "crate " .. id)

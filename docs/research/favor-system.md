@@ -149,7 +149,7 @@
 ## 3. Craftsman's Writ data
 
 **System summary:**
-- **Items.** Each writ is a Rare item, "Craftsman's Writ: <Item>", that starts a **daily** quest. Deliver the writ's requested item to a specific customer NPC somewhere in the world. You do not need the profession yourself. [C]
+- **Items.** Each writ is a Rare item, "Craftsman's Writ: <Item>", that starts a **one-time** quest (daily before the 2026-12-08 hotfix). Deliver the writ's requested item to a specific customer NPC somewhere in the world. You do not need the profession yourself. [C]
   - https://www.wowhead.com/forever/item=264015/craftsmans-writ-free-action-potion
   - https://epiccarry.com/blogs/craftsmans-writ/
 - **Rewards.** A writ gives **reputation plus a Coin Pouch, with no Merchant's Favor**. [C]
@@ -157,13 +157,26 @@
   - https://foreverchanges.pro/merchants-favor
 - **Count and IDs.** There are **150 writs, item IDs 264011–264160** [C]. Warlune, FWC and Waylay agree row by row, and all 150 are live on the Alliance and Horde AH (142 on Neutral). ForeverHub's count of 142 is stale.
 
-| Tier | Item IDs | Count | Rep | Typical craft skill |
-|---|---|---|---|---|
-| Journeyman | 264011–264055 | 45 | 75 | about 100–170 |
-| Expert | 264056–264115 | 60 | 125 | about 180–225 |
-| Artisan | 264116–264160 | 45 | 200 | about 230–310 |
+| Tier | Item IDs | Count | Rep | Req. level | Typical craft skill |
+|---|---|---|---|---|---|
+| Journeyman | 264011–264055 | 45 | 175 (was 75) | none stated | about 100–170 |
+| Expert | 264056–264115 | 60 | 225 (was 125) | 20 | about 180–225 |
+| Artisan | 264116–264160 | 45 | 300 (was 200) | 35 | about 230–310 |
 
-- The tier boundaries and rep values are [C] (datamined catalogs). Some player reports say an Expert writ gave only 75 rep; that is unexplained, so learn the actual value at turn-in. [U]
+- The tier boundaries are [C] (datamined catalogs). The rep values are server-side, not in the client data: the old
+  75/125/200 came from the catalogs, and the **2026-12-08 hotfix** raised them to 175/225/300 and added the level
+  requirements. [L] (Blizzard's notes, https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026; kept in `tools/hotfixes.json`, measured in
+  game by M1 checklist row 9a-e). The upstream catalogs still show the old values.
+- **2026-12-08 hotfix** (notes posted 2026-12-09 01:09 UTC; client build 1.60.1.71346, whose client tables are the
+  same as 71309's for our data) [L]:
+  - writs are one-time quests (were daily); rep and level as in the table; Coin Pouch gold up to 1g / 2.5g / 6g (was up
+    to 50s / 1g / 2g);
+  - new one-time quest **You're Hired!** (after Shipping Label: stock 3 more crates): 3,000 rep, 25 Favor and a Sealed
+    Journeyman Writ;
+  - new one-time quest **Special Deliveries** (after You're Hired!: fulfil 3 writs): 4,000 rep, 30 Favor and a choice of
+    Sealed Writ;
+  - crates filled with Wool, Silk, Mageweave or Runecloth, or Golden Power Cores, gave a lower-tier sealed crate than
+    intended; fixed.
 - **Quantity.** 149 writs ask for 1 item. **Crafted Solid Shot (264037) asks for 200 of item 8069.** [C] (three catalogs)
 - **Quest IDs.** Quest ID = item ID − 169800, **except Elixir of Ogre's Strength (264011), which uses quest 94004**. [C] Use the catalog values; do not compute them.
 - **Profession order within a tier.** Alchemy, Blacksmithing, Engineering, Leatherworking, Tailoring. [U] Per-profession counts conflict between 30 each and 28/29/31.
@@ -171,12 +184,13 @@
 - **Tradability.** Writs and Sealed Writs are tradable [C]. **The requested item must not be soulbound.** Equipping it, or buying it back from a vendor, makes it ineligible. [L] (several forum reports and Wowhead)
   - https://us.forums.blizzard.com/en/wow/t/craftsmans-writ-soulbound-issue/2426957
   - https://www.wowhead.com/forever/guide/professions/craftsmans-writs-overview-recipes-rewards
-- **Daily rule.** Most sources say each distinct writ can be completed once per day, with no shared cap across writs. [L] Alternatives also appear: one per customer NPC per day (FWC's routing code) and one per tier (one guide). [U]
+- **One-time rule.** Since the 2026-12-08 hotfix each writ can be completed once per character. [L] (Blizzard's notes) Before it, most sources said each distinct writ could be completed once per day. A Sealed Writ opens into a random writ of its tier; whether it can open into one the character has already done is not known. [U]
 - **Faction-only writs.** WritPlanner flags 264136 and 264139 as Horde-only and 264156 as Alliance-only. Its flag on 264159 conflicts with its own price data. [U] https://github.com/OlathVlos/WritPlanner
 - **Coin Pouch expected value:**
-  - Journeyman about 35s (3,486c and 3,536c in two sources). [L]
-  - Expert about 75s. [L]
-  - Artisan: about 1.50g (15,047c) according to Waylay, but 7,480c according to MerchantMaster. [U]
+  - Since the 2026-12-08 hotfix a pouch pays up to 1g / 2.5g / 6g (Journeyman / Expert / Artisan). The shipped
+    values scale the old means by the new caps: 6,972c / 18,773c / 45,141c. [U] Measured in game (M1 row 9.11).
+  - Before the hotfix: Journeyman about 35s (3,486c and 3,536c in two sources) [L]; Expert about 75s [L]; Artisan
+    about 1.50g (15,047c) according to Waylay, but 7,480c according to MerchantMaster [U].
   - Pouch item IDs 284584, 284585 and 284586 (Journeyman, Expert, Artisan). [U]
   - https://github.com/tylxr59/Waylay (`data/faction.json`) , https://github.com/JustBenji/MerchantMaster
 - **Full table (150 rows):** use Warlune `data/catalog.json` (MIT) or Waylay `data/writs.json` (MIT). Both contain the item ID, quest ID, required item ID and quantity, and rep. Customer NPCs and coordinates are in FWC (no licence) and WaylaidWritRoute (MIT), where 30 of the 150 locations are unknown. Recipes for the requested items are reworked in Forever; read them in game with `GetRecipeSchematic` or take them from a Forever database. Do not use Classic recipes. [U]
@@ -215,7 +229,7 @@
     Expected Favor multiplier 1 + 0.05 × rank. https://conquestcapped.com/guides/wow-forever/wow-forever-merchants-favor/
   - The Human racial Diplomacy (+10% rep) is removed in Forever (spell 20599 is not in the build). [L]
   - Bartering (Professions, 2 ranks): -5% gold price at vendors per rank; no rep or Favor effect. [L]
-  - One guide lists writ rep with +10% as 82/138/220 for 75/125/200; the rounding of half values is unverified. [U]
+  - One guide lists writ rep with +10% as 82/138/220 for the pre-hotfix 75/125/200; the rounding of half values is unverified. [U] With the 2026-12-08 values, +10% would be 192.5/247.5/330.
   - **Reading the ranks.** Legacy talents are a C_Traits tree. For each tree 1187/1188/1189
     (`Constants.LegacyConsts.LEGACY_TREE_*_ID`): `C_Traits.GetConfigIDByTreeID(tree)`, `C_Traits.GetTreeNodes(tree)`,
     then per node `GetNodeInfo(config, node).activeRank` and `GetEntryInfo` → `GetDefinitionInfo(...).spellID` to find
@@ -227,7 +241,7 @@
 - **Values may change.** Blizzard said on Nov 19 that it is "taking a hard look" at the trade factions. [C] https://www.warcrafttavern.com/forever/news/blizzard-taking-a-hard-look-at-merchants-favor-factions-in-wow-forever/
 - **Observed price levels** (snapshots, realm-specific, for sanity checks only) [U]:
   - Cheapest Favor is about 30–37c per Favor, from Apprentice Fabrics filled with 2 Cured Light Hide. https://outof.games/realms/forever/auctions/waylaid-crates/
-  - Cheapest rep is about 6c per rep, from the Expert Dusky Bracers writ. https://forevergoldcraft.com/craftsmans-writs
+  - Cheapest rep is about 6c per rep, from the Expert Dusky Bracers writ (before the 2026-12-08 rep increase). https://forevergoldcraft.com/craftsmans-writs
 
 **Valuation formulas.** All amounts are in copper. Read prices from the same house.
 - `fillCost(bundle) = Σ qty_i × unitCost(item_i)`, where:
@@ -239,7 +253,11 @@
 - `receiptCostPerRep = (15 × userFavorValue + cheapestEmptyCrate) / (50 × repMultiplier)`
   - `userFavorValue` is either the best current crate cost per Favor or a value the user sets.
 - `sealedWritEV(tier)`: the average over that tier's writs of the gold value of rep, compared with the Sealed Writ price. This is how WritCraftsmanAdvisor does it.
-- **One-time bonus:** a character's first filled crate is also worth +2,000 rep and +50 Favor.
+- **One-time bonus:** a character's first filled crate is also worth +2,000 rep and +50 Favor. Since the
+  2026-12-08 hotfix, You're Hired! (+3,000 rep, +25 Favor, a Sealed Journeyman Writ) and Special Deliveries (+4,000
+  rep, +30 Favor, a Sealed Writ of choice) are one-time too.
+- `sealedWritEV(tier)` must allow for writs being one-time: an envelope may open into a writ already done (see the
+  one-time rule).
 
 ---
 
@@ -288,10 +306,10 @@
 |---|---|---|
 | 1 | Are writs and Sealed Writs commodities or item auctions? This decides the search, buy and post code path. | `C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(264011)).isCommodity`; `GetItemCommodityStatus` on a writ in your bags; stack size from `GetItemInfo` |
 | 2 | Artisan, blue and Elite sealed-crate Favor and silver; Expert values (not datamined) | Turn crates in and record the `CURRENCY_DISPLAY_UPDATE` delta on 3402 and the money delta |
-| 3 | Daily writ rule: per writ, per customer NPC, or per tier | Turn in two writs to the same NPC; after reset, check `C_QuestLog.IsQuestFlaggedCompleted` |
+| 3 | ~~Daily writ rule~~: answered by the 2026-12-08 hotfix (one-time per character; Expert level 20, Artisan 35) | Verify: after turning a writ in, `C_QuestLog.IsQuestFlaggedCompleted` stays true after reset |
 | 4 | Artisan Ore bundle: Dark Iron Ore 11370 or 11099 | Read the 248697 tooltip; `GetItemInfo(11099)` |
 | 5 | Requirements of 248549 and 275642 (server-side bundles) | Use the items, parse their text and tooltips, and save to SavedVariables |
-| 6 | Coin Pouch values, especially Artisan | Open pouches 284584–6 and record the money delta |
+| 6 | Coin Pouch values (raised by the 2026-12-08 hotfix) | Open pouches 284584–6 and record the money delta |
 | 7 | Favor and rep: per character or account-wide; whether Favor vendor rewards are BoE | Currency tab on alts; `C_TooltipInfo.GetMerchantItem` |
 | 8 | Faction-only writs (264136, 264139, 264156, 264159) | Try the quests on the other faction |
 | 9 | How to identify the current ruleset and house (Alliance, Horde or Neutral) at runtime | Check `GetRealmName()`, `GetNormalizedRealmName()`, `UnitFactionGroup`, and which AH NPC is open (the Neutral house is presumably at goblin AHs [U]) |
@@ -329,18 +347,17 @@
 7. **Data layer.**
    - Ship versioned, generated Lua tables for 30 crates, 150 writs, sealed IDs, quests, currency and factions, from MIT sources or the datamine.
    - Let **tooltip-parsed crate bundles** (`C_TooltipInfo.GetBagItem`) and **accepted-quest objectives** override the static tables.
-   - Add a **learn-from-turn-in** module that records actual Favor, rep and money deltas, and replaces estimates for Artisan values, Coin Pouches and the Expert 75-or-125 rep question.
+   - Add a **learn-from-turn-in** module that records actual Favor, rep and money deltas, and replaces estimates for Artisan values, Coin Pouches and the writ rep per tier (changed by the 2026-12-08 hotfix).
    - Expose overrides as user settings: Diplomat rank, Performance Bonus, and custom Favor values.
 8. **Valuation (buyer view).**
    - Rank crates by gold per Favor. Rank writs, receipts and Sealed Writs by gold per rep.
    - Show a **unified comparison** through the receipt exchange rate, with a user-set gold value per Favor.
    - Cost each bundle separately with the min(AH, craft) recursion and depth-aware buys.
-   - Mark one-time Shipping Label value for characters that have not yet filled a crate.
+   - Mark one-time Shipping Label value for characters that have not yet filled a crate, and likewise You're Hired! and Special Deliveries.
 9. **Writ handling.**
-   - De-duplicate by writ, track daily completion with `IsQuestFlaggedCompleted`, and handle the 200-unit Crafted Solid Shot writ.
+   - De-duplicate by writ, track one-time completion with `IsQuestFlaggedCompleted`, flag writs above the character's level (Expert 20, Artisan 35), and handle the 200-unit Crafted Solid Shot writ.
    - Warn when a bag copy of the hand-in item is bound (`C_Item.IsBound`).
    - Show Sealed Writ expected value and Forger's Quill reroll expected value.
-   - Make the daily rule a configurable assumption until question 3 in section 6 is answered.
 10. **Seller view (the gap in existing tools).** For each house, show what to list:
     - empty crates, valued at what a buyer would pay = (market gold-per-Favor × Favor) − cheapest fill cost;
     - writs, valued at the market gold-per-rep × rep, net of item cost and pouch;
@@ -349,6 +366,6 @@
     Show margin against undercut, plus sales velocity from TSM region sale data or from successive snapshots. Never value sealed crates as sellable, because they are soulbound.
 11. **Actions.** Buying and posting run only from explicit clicks, because a hardware event is required. Optionally export Auctionator shopping lists through API v1.
 12. **Tooltips.** Use `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ...)` to show gold per Favor or per rep and the cheapest fill. Guard against secret values in combat. Do not use `TooltipUtil.SurfaceArgs`.
-13. **Resilience to change.** Blizzard is reviewing the factions, so keep every Favor, rep and silver value data-driven and overridable. Show each value's confidence (datamined, learned, estimated) next to rankings.
+13. **Resilience to change.** Blizzard is reviewing the factions, so keep every Favor, rep and silver value data-driven and overridable. The 2026-12-08 hotfix changed writ rep, pouch gold and the daily rule server-side with no client data change: `tools/hotfixes.json` records such changes, and `py tools/gen_data.py outdated` reports new builds and upstream changes. Show each value's confidence (datamined, learned, estimated) next to rankings.
 14. **Licensing.** Use MIT data and ideas with attribution. Avoid copying GPL code unless Forevernomics adopts GPL. Never copy Auctionator, MerchantMaster or AuctionMasterExtensions code.
 15. **Optional later.** A companion web tool or app fed by the Blizzard Game Data API (`dynamic-forever-{region}`) for hourly history. It can only reach the addon through SavedVariables import.

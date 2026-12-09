@@ -8,7 +8,6 @@ local _, ns = ...
 ns.Data = ns.Data or {}
 ns.Data.Overrides = {
   ["Crates.248697.options"] = { value = { { item = 7911, qty = 10 }, { item = 10620, qty = 20 }, { item = 11370, qty = 20 } }, confidence = "L", reason = "Warlune, Waylay and Crate-O-Matic (MIT) list Dark Iron Ore 11370 only; FWC (no licence) also accepts 11099; both IDs exist in the Forever client; in-game check design §7 item 9", seen = { warlune = "{ { item = 7911, qty = 10 }, { item = 10620, qty = 20 }, { item = 11370, qty = 20 } }", waylay = "{ { item = 7911, qty = 10 }, { item = 10620, qty = 20 }, { item = 11370, qty = 20 } }" } },
-  ["Rewards.Artisan.pouchCopper"] = { value = 15047, confidence = "U", reason = "Waylay (Wowhead 'Worth', 2026-11-26); MerchantMaster says 7480 and Crate-O-Matic 15200; corrected by turn-ins (design §7 item 11)", seen = { waylay = "15047" } },
   ["Vendor.3371.price"] = { value = 4, confidence = "C", reason = "Warlune stores BuyPrice per vendor stack; ItemSparse VendorStackCount = 5; per-unit = BuyPrice / 5 (Crate-O-Matic agrees)", seen = { wago = "4", warlune = "20" } },
   ["Vendor.3372.price"] = { value = 40, confidence = "C", reason = "Warlune stores BuyPrice per vendor stack; ItemSparse VendorStackCount = 5; per-unit = BuyPrice / 5 (Crate-O-Matic agrees)", seen = { wago = "40", warlune = "200" } },
   ["Vendor.8925.price"] = { value = 500, confidence = "C", reason = "Warlune stores BuyPrice per vendor stack; ItemSparse VendorStackCount = 5; per-unit = BuyPrice / 5 (Crate-O-Matic agrees)", seen = { wago = "500", warlune = "2500" } },

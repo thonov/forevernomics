@@ -199,15 +199,15 @@ trees (C_Traits, see docs/research/favor-system.md, multipliers); a setting over
 
 - **Market's best rates** (used for the Receipt, sell-or-keep and deal-alert baselines), computed only from rows priced entirely from the AH, never from owned rows:
   - **bestFavorRate**: best gold per Favor among crate rows;
-  - **bestRepRate**: best gold per reputation point among writ rows (including writs done today, excluding the Sealed Writ and Receipt rows).
-- **Sealed Writ average** covers writs of that tier with a known cost, including writs done today (the envelope's random writ can still be kept for later) and excluding faction-locked writs; the row shows how many writs the average covers.
+  - **bestRepRate**: best gold per reputation point among writ rows (including writs this character has already done, excluding the Sealed Writ and Receipt rows).
+- **Sealed Writ average** covers writs of that tier with a known cost, excluding faction-locked writs; the row shows how many writs the average covers. Writs are one-time since the 2026-12-08 hotfix, so whether an envelope can open into a writ the character has already done (and what that writ is then worth) is [U]; the row is marked so until checked.
 - Crates and writs are separate lists (Favor vs reputation). The Receipt row appears only from Friendly.
 - Owned crates and writs (in bags) count as free; a toggle counts them at `sellNet` instead.
-- Writs completed today are hidden, using `C_QuestLog.IsQuestFlaggedCompleted`. The daily rule (per writ, per NPC or per tier) is [L/U] and a configurable assumption.
+- Writs are one-time per character since the 2026-12-08 hotfix (`Rewards.writs.rule = "once"`, [L]): writs the character has completed are hidden, using `C_QuestLog.IsQuestFlaggedCompleted`. Expert writs need level 20 and Artisan writs level 35 (`Rewards.<tier>.minLevel`, [L]); writs above the character's level are flagged, not hidden.
 - Faction-only writs are hidden on the wrong faction; the flags are [U] and overridable.
-- Characters that have never filled a crate see a marker for the one-time Shipping Label bonus (+2,000 reputation, +50 Favor) [L], shown flat; whether Diplomat applies to it is [U].
+- Characters that have never filled a crate see a marker for the one-time Shipping Label bonus (+2,000 reputation, +50 Favor) [L], shown flat; whether Diplomat applies to it is [U]. The same goes for the two one-time quests added by the 2026-12-08 hotfix: "You're Hired!" (after Shipping Label, 3 more stocked crates: +3,000 reputation, +25 Favor, a Sealed Journeyman Writ; `Rewards.youreHired`) and "Special Deliveries" (after You're Hired!, 3 writs: +4,000 reputation, +30 Favor, a choice of Sealed Writ; `Rewards.specialDeliveries`), all [L] until measured (M1 checklist row 9a-f).
 - Each row has a confidence mark: datamined (✓), learned from turn-ins (~), estimated (?). A row takes the weakest mark of its inputs, so writ rows show ? until turn-ins have corrected their pouch value.
-- Silver payouts follow 0.5s per Favor [L]. Coin Pouch values: Journeyman and Expert [L], Artisan [U]. Artisan crate payouts [U]. All are corrected by turn-ins.
+- Silver payouts follow 0.5s per Favor [L]. Coin Pouch values [U]: the 2026-12-08 hotfix raised them to up to 1g / 2.5g / 6g, and the shipped means are the old ones scaled by the new caps. Writ reputation 175 / 225 / 300 per tier [L] (same hotfix). Artisan crate payouts [U]. All are corrected by turn-ins.
 
 ### Sell tab: what to list
 
@@ -267,21 +267,21 @@ Price lines for tracked and pinned items only. All additions are made outside co
 
 - Every tracked item: price, age, source, 7-day low/high.
 - Crate: best fill, gold per Favor, whether it is in the current top 5.
-- Writ: gold per reputation point, done today/available, required item, warning if the player's copy is soulbound.
+- Writ: gold per reputation point, done/available (one-time) and level requirement, required item, warning if the player's copy is soulbound.
 - Fill item / material: "used by: Expert Ingots crate (20×), 3 writs".
 
 ### Commands, alerts and settings
 
 - `/fn` opens the window; `/fn pin <item link>` and `/fn unpin <item link>`; `/fn probe` (§7).
 - Alerts: a chat line, a highlighted row, an optional sound.
-- Settings (Blizzard Settings panel): deal thresholds (per Favor, per reputation point), craft only known recipes, owned items free vs at sale value, Diplomat and Performance Bonus ranks (only when reading them fails), writ
-daily-rule assumption, freshness limit, price sources on/off (Auctionator, TSM), alert sound.
+- Settings (Blizzard Settings panel): deal thresholds (per Favor, per reputation point), craft only known recipes, owned items free vs at sale value, Diplomat and Performance Bonus ranks (only when reading them fails),
+freshness limit, price sources on/off (Auctionator, TSM), alert sound.
 
 ---
 
 ## 6. Data generation
 
-`tools/gen_data.py` writes `Data/*.lua` (except `Overrides.lua`) with a version stamp from pinned source files, through one adapter per source. It compares sources and **fails on any mismatch not settled in `Data/Overrides.lua`**. Each override records the chosen value, the reason and a confidence label (e.g. Artisan Ore bundle 11370 vs 11099; Artisan Coin Pouch value).
+`tools/gen_data.py` writes `Data/*.lua` (except `Overrides.lua`) with a version stamp from pinned source files, through one adapter per source. It compares sources and **fails on any mismatch not settled in `Data/Overrides.lua`**. Each override records the chosen value, the reason and a confidence label (e.g. Artisan Ore bundle 11370 vs 11099). Server-side changes announced in Blizzard's hotfix notes go into `tools/hotfixes.json` (hand-edited, one dated and sourced entry per set of notes): the generator applies its values on top of the sources (a hotfixed path is never a source mismatch; an override on it goes to REVIEW; it warns "remove the entry" once a source shows the new value), and in-game ingest ignores evidence older than the latest entry touching a value.
 
 | Source | Use | Status |
 |---|---|---|
@@ -289,18 +289,19 @@ daily-rule assumption, freshness limit, price sources on/off (Auctionator, TSM),
 | Warlune `data/recipes.json` (MIT) | recipes | cross-check for wago.tools |
 | Waylay `data/writs.json` and others (MIT) | crates, writs (cross-check); reward constants for `Data/Rewards.lua` | required |
 | wago.tools DB2 CSV, Forever client (product `wowf`, pinned build) | **recipes** (reagents, quantities, yield), vendor prices | required for M1 |
+| Hotfix log (`tools/hotfixes.json`) | server-side values from Blizzard's hotfix notes (first entry: 2026-12-08 writ changes), applied on top of the sources; dates for ingest's cut-offs | hand-edited |
 | Hand data (`tools/hand_data.json`) | AH zones, fee cuts, reward item IDs, faction writs, vendor list, excluded spells, confidence labels | required, hand-edited |
 | Wowhead (`wowhead.com/forever`) | — | not used: terms forbid automated access (checked 2026-11-30) |
 | Forever datamine export | recipes | possible later; permission to confirm |
 | In game | which known recipes each character has; turn-in Favor/reputation/money | corrects shipped values at runtime |
 
-**wago.tools adapter rules.** Download only the DB2 CSV tables needed (`SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SpellName`, `ItemSparse`) for one pinned Forever build, through the `/db2/{table}/csv` routes its `robots.txt` allows. Re-check `robots.txt` before a run. Cache locally and hash-check each file, so each table is fetched once per Forever build. Credit wago.tools in `CREDITS.md`, noting the data is Blizzard client data. If wago.tools is unavailable, the generator can still build with no recipe table: the tracked set then has no materials and the craft route is off.
+**wago.tools adapter rules.** Download only the DB2 CSV tables needed (`SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SpellName`, `ItemSparse`) for one pinned Forever build, through the `/db2/{table}/csv` routes its `robots.txt` allows. Re-check `robots.txt` before a run (it also allows `/api/`). Cache locally and hash-check each file, so each table is fetched once per Forever build. `py tools/gen_data.py outdated` (run by devwatch at start) reads the latest `wowf` build from `/api/builds`; for a newer build it builds into a temporary folder and reports whether the generated data changes. A build whose generated data is identical is listed under the wago pin's `equivalent`, so in-game records from it are accepted. It also reports pinned GitHub files that changed upstream. Credit wago.tools in `CREDITS.md`, noting the data is Blizzard client data. If wago.tools is unavailable, the generator can still build with no recipe table: the tracked set then has no materials and the craft route is off.
 
 **Settled data rules (M1).**
 - Vendor price per unit = `ItemSparse.BuyPrice ÷ VendorStackCount` (Warlune's vial prices are per stack of 5 and are settled as overrides).
 - A value present in one source and missing in another counts as a mismatch, so it needs an override with a confidence label.
 - Item names are shipped from the primary source and never compared.
-- Sealed Writs, Coin Pouches, per-tier reputation, the receipt, the first-crate bonus, currency and faction IDs and silver per Favor live in `Data/Rewards.lua`.
+- Sealed Writs, Coin Pouches, per-tier reputation and level requirement, the writ rule (one-time), the receipt, the first-crate bonus, the one-time quests You're Hired! and Special Deliveries, currency and faction IDs and silver per Favor live in `Data/Rewards.lua`. `Writs[*].rep` is derived from `Rewards[tier].rep`.
 
 Do not use Classic recipes: Forever reworked many of them.
 
@@ -324,10 +325,10 @@ Values that are uncertain or may change (Blizzard said on 2026-11-19 it is "taki
 5. Ruleset identifier (`GetRealmName()`, `GetNormalizedRealmName()`), region.
 6. The dropped-search event name and the real search throttle.
 7. Artisan, blue and Elite sealed-crate Favor and silver; Expert values.
-8. Daily writ rule: per writ, per customer NPC, or per tier.
+8. ~~Daily writ rule~~: answered by the 2026-12-08 hotfix notes (writs are one-time; Expert need level 20, Artisan 35). Verify in game when convenient.
 9. Artisan Ore bundle: Dark Iron Ore 11370 or 11099.
 10. Requirements of the generic Waylaid Crate (248549) and Waylaid Herbs (275642).
-11. Coin Pouch values, especially Artisan.
+11. Coin Pouch values (raised by the 2026-12-08 hotfix).
 12. Favor/reputation per character or account-wide; whether Favor vendor rewards are BoE.
 13. Faction-only writs (264136, 264139, 264156, 264159).
 14. `C_AuctionHouse.SupportsCopperValues()`; listing durations.

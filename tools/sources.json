@@ -1,5 +1,5 @@
 {
-  "pinnedAt": "2026-12-05",
+  "pinnedAt": "2026-12-09",
   "recipeSource": "wago",
   "sources": {
     "warlune": {
@@ -26,14 +26,17 @@
     "wago": {
       "kind": "wago-db2",
       "product": "wowf",
-      "ref": "1.60.1.71309",
+      "ref": "1.60.1.71346",
+      "equivalent": [
+        "1.60.1.71309"
+      ],
       "licence": "Blizzard client data",
       "files": {
         "SpellReagents.csv": "12f41a3abe439c23fece723807278d5a0794c7cfbbf5a42cd480c616b1997e7f",
-        "SpellEffect.csv": "66902e25be056f307df15c938998fd1fa5ff0fb972501b428a1dcd8d2ffde024",
-        "SkillLineAbility.csv": "ecdc96fca011a72281802b0a10e6e36dbcc9c072c2dfae93b5ceaa9f31aa74e7",
-        "SpellName.csv": "68749e0ba9ff9137428c9ceeeea3ca24b7502eaae4830426199d38792e6f01c0",
-        "ItemSparse.csv": "35fae3d9f818398ac1fd82f7a8ed16000a21c3c955464d3eacdb23ac19c6c4b6"
+        "SpellEffect.csv": "5553a57fd5025121d21fed544e1f7e23c28babe13e8759287cacb32aae147a8c",
+        "SkillLineAbility.csv": "01be997e6dbf1c4d897477a734d58c186d85a917ea1976cdfcd2cb07e715205e",
+        "SpellName.csv": "974e658c82e1ff04caaa9d40980f4edbaaedac0bd3bd86049b1b4645b80e2fff",
+        "ItemSparse.csv": "ee39b661e1d932df33a8833bb4fb515ebd393e1672e6881fca7bdb6b0ac024e7"
       }
     }
   }

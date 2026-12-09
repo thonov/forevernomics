@@ -615,6 +615,7 @@ def _crate_favor(ctx: Context) -> Verdict:
 
     learned: dict[int, list[tuple]] = {}
     cut: dict[int, list[tuple]] = {}   # sealed -> groups of the fills a hotfix cut off
+    cut_by: dict[int, str] = {}        # sealed -> id of the hotfix that cut off its first such fill
     fills_ignored: Counter = Counter()
     for r, ev in events:
         if isinstance(ev, Fill):
@@ -624,11 +625,13 @@ def _crate_favor(ctx: Context) -> Verdict:
             if hid is not None:
                 fills_ignored[hid] += 1
                 cut.setdefault(ev.sealed, []).append(g)
+                cut_by.setdefault(ev.sealed, hid)
                 continue
             if g not in learned.setdefault(ev.sealed, []):
                 learned[ev.sealed].append(g)
     turnins = []
     turnins_ignored: Counter = Counter()
+    sealed_ignored: Counter = Counter()   # hotfix id -> fresh turn-ins whose sealed crate it cut off
     for r, ev in events:
         if not isinstance(ev, TurnIn):
             continue
@@ -638,8 +641,14 @@ def _crate_favor(ctx: Context) -> Verdict:
         if hid is not None:
             turnins_ignored[hid] += 1
             continue
+        if ev.sealed not in learned and ev.sealed in cut:
+            # a fresh turn-in of a sealed crate whose only fills a hotfix cut off: it was filled, but cannot measure
+            sealed_ignored[cut_by[ev.sealed]] += 1
+            continue
         turnins.append((r, ev))
-    evidence = _ignored(fills_ignored, "fill") + _ignored(turnins_ignored, "turn-in")
+    evidence = (_ignored(fills_ignored, "fill") + _ignored(turnins_ignored, "turn-in")
+                + [f"{_plural(n, 'turn-in')} of sealed crates filled before hotfix {hid} ignored"
+                   for hid, n in sorted(sealed_ignored.items())])
     findings = [f"sealed {ev.sealed} turned in for {ev.favor} Favor (t={r['t']})" for r, ev in turnins
                 if ev.sealed in BLUE_SEALED or ev.sealed not in learned]
     lines, mixed = _unexplained("9.7", events, i)

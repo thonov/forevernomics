@@ -540,3 +540,14 @@ def test_crate_fills_and_turnins_before_a_hotfix_are_ignored(ingest_env):
     assert v.status == "pass", v.note
     assert pv(v) == {("Crates.248690.favor", 15), ("Crates.248682.favor", 5)}
     assert v.evidence == ["1 fill before hotfix hf1 ignored", "1 turn-in before hotfix hf1 ignored"]
+
+
+def test_turnins_after_a_hotfix_of_crates_filled_before_it_are_ignored(ingest_env):
+    # a run in progress: the sealed crate was filled before the hotfix and turned in after it
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Crates.248690.favor"]))
+    v = judge("9.7", [fill(t=900), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
+    assert "never seen being filled" not in v.note and v.status != "unattributed" and v.findings == []
+    assert v.edits == []
+    assert v.evidence == ["1 fill before hotfix hf1 ignored", "2 turn-ins of sealed crates filled before hotfix hf1 ignored"]
+    v = judge("9.7", [fill(t=900), fill(t=1005), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
+    assert v.status == "pass" and v.evidence == ["1 fill before hotfix hf1 ignored"]

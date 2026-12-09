@@ -33,7 +33,7 @@ def write_hotfixes(path, *entries):
     return Path(path)
 
 
-def error(msg,stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture"):
+def error(msg, stack="", *, t=1000, n=1, session=None, count=1, build="1.60.1.fixture"):
     s = t if session is None else session
     id_ = f"{s}-e{n}"
     return {"key": f"err|{id_}", "id": id_, "session": s, "kind": "error", "t": t, "build": build,

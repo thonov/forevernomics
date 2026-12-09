@@ -108,7 +108,7 @@ def test_requests_carry_user_agent_and_github_accept_header(env):
     env.check(opener)
     for req, timeout in opener.calls:
         assert req.get_header("User-agent") == "gen_data.py/1 (python-urllib)"
-        assert timeout == 60
+        assert timeout == outdated.API_TIMEOUT == 15  # short, so an offline devwatch start does not hang
     gh = [req for req, _t in opener.calls if "api.github.com" in req.full_url]
     assert [r.full_url for r in gh] == [
         "https://api.github.com/repos/Warlune/forever-waylaid-addon/commits/HEAD",
@@ -130,6 +130,14 @@ def test_newer_build_with_identical_generated_data(env):
     # the current data and pins are untouched
     assert json.loads(env.sources.read_text(encoding="utf-8")) == env.doc
     assert (env.data / "Meta.lua").read_bytes() == (REPO / "tests" / "fixtures" / "data" / "Meta.lua").read_bytes()
+
+
+def test_table_downloads_keep_the_fetch_timeout(env):
+    new = "1.60.1.71346"
+    opener = Opener(bodies(env, builds=builds_body(new), tables={new: fixture_tables()}))
+    env.check(opener)
+    tables = [t for req, t in opener.calls if "/csv?" in req.full_url]
+    assert tables and all(t == 60 for t in tables)
 
 
 def test_wago_requests_are_spaced_like_fetch(env):
@@ -287,6 +295,49 @@ def test_a_failure_does_not_hide_other_findings(env):
     assert report.code == 1
     assert report.lines[0] == "outdated: check failed: HTTP 500 https://wago.tools/api/builds"
     assert any(line.startswith("warlune: data/catalog.json changed upstream") for line in report.lines)
+
+
+def test_an_unexpected_error_fails_only_its_check(env, monkeypatch):
+    head = "e" * 40
+    raw = {f"/{head}/{f}": b"new" for f in env.doc["sources"]["warlune"]["files"]}
+
+    def broken(*a, **kw):
+        raise ValueError("invalid literal for int() with base 10: 'x'")
+
+    monkeypatch.setattr(outdated, "_changed_files", broken)
+    new = "1.60.1.71346"
+    report = env.check(Opener(bodies(env, builds=builds_body(new), heads={"warlune": head}, raw=raw,
+                                     tables={new: fixture_tables()})))
+    assert report.code == 1
+    assert report.lines[0] == "outdated: check failed: ValueError: invalid literal for int() with base 10: 'x'"
+    assert any(line.startswith("warlune: data/catalog.json changed upstream") for line in report.lines)
+
+
+def test_hotfix_entries_the_new_build_matches_are_named(env, monkeypatch):
+    from gendata import build as build_mod
+
+    real = build_mod.waylay.load
+
+    def caught_up(root):
+        data = real(root)
+        data.tables["Rewards"]["Journeyman"]["rep"] = 175
+        return data
+
+    monkeypatch.setattr(build_mod.waylay, "load", caught_up)
+    hf = env.data.parent / "hotfixes.json"
+    hf.write_text(json.dumps({"hotfixes": [{
+        "id": "hf1", "at": "2026-12-09T01:09:00Z", "source": "notes url", "notes": "",
+        "set": [{"path": "Rewards.Journeyman.rep", "value": 175, "confidence": "L", "was": "75"}],
+        "affects": []}]}), encoding="utf-8")
+    new = "1.60.1.71346"
+    doc, pins = load_pins(env.sources)
+    report = outdated.check(doc, pins, cache=env.cache, data_dir=env.data, hand_file=FIX / "hand_data.json",
+                            hotfix_file=hf, opener=Opener(bodies(env, builds=builds_body(new),
+                                                                 tables={new: fixture_tables()})),
+                            sleep=env.sleep, clock=env.clock)
+    assert report.code == 4
+    assert report.lines[0].startswith(f"wago: new build {new} (pinned {PIN}): ")
+    assert report.lines[0].endswith("; hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry")
 
 
 def test_bad_builds_json_fails_the_check(env):

@@ -116,7 +116,7 @@ function Get-Newest {
 # Start-up check for a newer Forever client build or changed upstream files. It only reports: whatever it
 # returns (0 up to date, 4 something to do, 1 the check failed), devwatch goes on to ingest.
 function Invoke-Outdated {
-    Write-Host 'devwatch: checking for a newer client build and changed upstream files...'
+    Write-Host 'devwatch: checking for a newer client build and changed upstream files (offline, this can take up to a minute)...'
     Push-Location $Root
     try {
         try {

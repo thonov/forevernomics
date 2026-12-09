@@ -43,7 +43,7 @@ py tools\gen_data.py outdated
 `outdated` asks wago.tools for the latest Forever client build and GitHub for the head of each pinned upstream repo, and lists only what changed. Exit codes: 0 up to date, 4 something to do, 1 the check failed (no network, an HTTP error, GitHub's rate limit of 60 calls an hour). What to do with each line:
 
 - `wago: new build <v> (pinned <p>): generated data unchanged; ...`: in `tools/sources.json`, set the wago `ref` to `<v>`, add `<p>` to its `equivalent` list, blank the five hashes, run `fetch --update-pins`, then `build` and `verify`. Records from `<p>` keep counting.
-- `wago: new build <v> ...: changes <files>; ...` (or `the build stops with N problems`): re-pin the same way without listing `<p>` as equivalent, rebuild and review the diff of `Data/`.
+- `wago: new build <v> ...: changes <files>; ...` (or `the build stops with N problems`): re-pin the same way without listing `<p>` as equivalent, rebuild and review the diff of `Data/`. Either wago line can end in `; hotfix <id> <path>: value now in <source>; remove the entry` when the new build would already show a hotfix value.
 - `<source>: <file> changed upstream (pinned ..., now ...)`: read the upstream change; to take it, set that source's `ref` to the new commit, blank its hashes, `fetch --update-pins`, `build`, and review. A value a hotfix entry set and the source now shows ends in the "remove the entry" warning.
 
 Before `fetch` of a new wago build, re-check that https://wago.tools/robots.txt and https://wago.tools/llms.txt still allow `/db2/*/csv` and `/api/` (`outdated` reads `/api/builds`) (design §6).

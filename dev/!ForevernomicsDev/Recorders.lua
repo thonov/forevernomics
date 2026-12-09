@@ -116,7 +116,16 @@ local function closeWindow()
     if to.reaction[id] then standing[id], anyStanding = to.reaction[id], true end
   end
   if anyStanding then data.standing = standing end
-  if #win.quests > 0 then data.quests = win.quests end
+  if #win.quests > 0 then
+    data.quests = win.quests
+    -- [questID] = title for each turned-in quest whose title is known (read at the turn-in, else now).
+    local titles, anyTitle = {}, false
+    for _, id in ipairs(win.quests) do
+      local title = win.titles[id] or ns.API.QuestTitle(id)
+      if type(title) == "string" then titles[id], anyTitle = title, true end
+    end
+    if anyTitle then data.titles = titles end
+  end
   baseline = to
   -- A value that went back to its start inside the window, with no turn-in, is no change.
   if data.money or data.favor or data.rep or data.items or data.quests then ns.Store.Add("change", data) end
@@ -132,9 +141,12 @@ local function onChangeEvent(event, questID)
     if not quest and same(window.start, snap) then return end
   else
     if not quest and same(baseline, snap) then return end
-    window = { start = baseline, last = snap, quests = {}, merchant = merchantOpen }
+    window = { start = baseline, last = snap, quests = {}, titles = {}, merchant = merchantOpen }
   end
-  if quest and questID ~= nil then window.quests[#window.quests + 1] = questID end
+  if quest and questID ~= nil then
+    window.quests[#window.quests + 1] = questID
+    window.titles[questID] = ns.API.QuestTitle(questID)
+  end
   if merchantOpen then window.merchant = true end
   windowGen = windowGen + 1
   local gen = windowGen
@@ -260,7 +272,7 @@ local function onQuestAccepted(_, questID)
     local count = num(ns.API.GetItemCount(id))
     if count and count ~= 0 then writs[id], any = count, true end
   end
-  ns.Store.Add("quest", { accepted = questID, writs = any and writs or nil })
+  ns.Store.Add("quest", { accepted = questID, title = ns.API.QuestTitle(questID), writs = any and writs or nil })
 end
 
 -- Start ------------------------------------------------------------------------------------------------------------

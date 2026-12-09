@@ -51,7 +51,7 @@ def rekey(doc):
 
 def test_rows_in_order_with_actions():
     assert [r.id for r in m1.ROWS] == ["1", "2", "3", "4", "5a", "5b", "5c", "6", "7", "8", "9.3", "9.7", "9.11",
-                                       "9a-a", "9a-b", "9a-c", "9a-d", "10"]
+                                       "9a-a", "9a-b", "9a-c", "9a-d", "9a-e", "9a-f", "10"]
     rows = {r.id: r for r in m1.ROWS}
     assert rows["2"].action.kind == "slash" and rows["2"].action.args == "version"
     assert rows["3"].action.args == "probe"
@@ -65,6 +65,10 @@ def test_rows_in_order_with_actions():
                                                               "{item:264159}"]
     assert rows["9a-d"].action.reads == (("currency", 3402), ("faction", 2586), ("faction", 2587))
     assert [rows[i].section for i in ("1", "3", "5a", "7", "9.3", "10")] == ["A", "B", "C", "D", "E", "F"]
+    assert rows["9a-e"].section == rows["9a-f"].section == "E"
+    assert rows["9a-e"].action.kind == rows["9a-f"].action.kind == "passive"
+    assert rows["9a-e"].text == "Turn in writs of each tier you can, one at a time, at least 3 seconds apart"
+    assert "You're Hired!" in rows["9a-f"].text and "Special Deliveries" in rows["9a-f"].text
     assert m1.MD_PARENTS == {"9": ("9.3", "9.7", "9.11")}
 
 
@@ -335,6 +339,9 @@ def test_writ_listed_for_other_faction_needs_you(ingest_env):
 def test_writ_listed_for_own_faction_cannot_needs_you(ingest_env):
     v = judge("6", [answer("6", "264136", "cannot")], ingest_env)   # fixture hand factionWrits: 264136 Horde
     assert v.status == "needs you" and v.edits == [] and len(v.findings) == 1
+    assert v.findings[0] == ("Writ 264136 is listed Horde but cannot be accepted on Horde: the listing may be wrong "
+                             "or the writ is gated (standing, one-time, already done, or level 20/35); check in game")
+    assert "daily" not in v.findings[0]
 
 
 def test_unlisted_writ_cannot_needs_you(ingest_env):
@@ -496,6 +503,16 @@ def test_signoff_open_until_rows_done(ingest_env):
     verdicts["4"] = Verdict("needs you", "")
     m1.finish(ctx, verdicts)
     assert verdicts["10"].status == "open" and verdicts["10"].note.startswith("0 open, 1 need you")
+
+
+def test_signoff_does_not_wait_for_the_one_time_quests(ingest_env):
+    ctx = context([], ingest_env)
+    verdicts = {r.id: Verdict("open" if r.id in ("9a-c", "9a-f", "10") else "pass", "") for r in m1.ROWS}
+    m1.finish(ctx, verdicts)
+    assert verdicts["10"].status == "pass"
+    verdicts["9a-e"] = Verdict("open", "")
+    m1.finish(ctx, verdicts)
+    assert verdicts["10"].status == "open" and verdicts["10"].note.startswith("1 open, 0 need you")
 
 
 def test_signoff_missing_verdict_counts_as_open(ingest_env):

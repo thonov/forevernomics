@@ -31,7 +31,7 @@ files["Core/API.lua"] = {
 files["dev/!ForevernomicsDev/API.lua"] = {
   read_globals = {
     "BugGrabber", "C_AddOns", "C_AuctionHouse", "C_CurrencyInfo", "C_Item", "C_Map", "C_MerchantFrame",
-    "C_Reputation", "C_SpellBook", "C_Timer", "C_TradeSkillUI", "C_Traits", "CreateFrame", "DEFAULT_CHAT_FRAME",
+    "C_QuestLog", "C_Reputation", "C_SpellBook", "C_Timer", "C_TradeSkillUI", "C_Traits", "CreateFrame", "DEFAULT_CHAT_FRAME",
     "Enum", "GetBuildInfo",
     "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxNumItems", "GetMerchantItemID",
     "GetMerchantNumItems", "GetMoney", "GetRealmName", "GetRealZoneText", "GetServerTime", "GetSubZoneText",

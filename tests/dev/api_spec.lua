@@ -241,6 +241,23 @@ describe("API.lua actions and panel", function()
     assert.is_nil(API.GetFactionName(2586))
   end)
 
+  it("reads a quest title, nil while unknown, and never throws", function()
+    assert.is_nil(loadAPI().QuestTitle(94004))
+    local API = loadAPI({
+      C_QuestLog = { GetTitleForQuestID = function(id)
+        if id == 1 then return "You're Hired!" end
+        if id == 2 then return "" end
+        if id == 3 then error("no quest", 0) end
+        if id == 4 then return 7 end
+      end },
+    })
+    assert.equals("You're Hired!", API.QuestTitle(1))
+    assert.is_nil(API.QuestTitle(2))
+    assert.is_nil(API.QuestTitle(3))
+    assert.is_nil(API.QuestTitle(4))
+    assert.is_nil(API.QuestTitle(5))
+  end)
+
   it("hooks the chat frame once and passes each message on", function()
     local hooks, reported = {}, {}
     local chat = {}

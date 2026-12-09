@@ -2,7 +2,8 @@
 
 The helper records bag, money, Favor and reputation deltas over a short window; this module decides which single
 game action the window shows (a crate fill, a sealed-crate turn-in, a pouch opening, a writ turn-in, a receipt
-purchase or use, a container turn-in), or that it mixes several (`Mixed`) or touches nothing measured (`Other`).
+purchase or use, a container turn-in, another quest's reward), or that it mixes several (`Mixed`) or touches nothing
+measured (`Other`).
 It reads only the record and `Ids`; `gendata.checks.m1` builds the `Ids` and judges the events.
 """
 from __future__ import annotations
@@ -37,8 +38,11 @@ class Pouch:
 @dataclass(frozen=True)
 class Writ:
     writ: int
-    pouch: int
+    pouch: int | None                 # None: the writ paid money and gave no pouch
     rep: int
+    money: int = 0
+    diplomat: bool = False
+    diplomat_rank: int | None = None   # Diplomat rank when the window closed; None: not read
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,17 @@ class Container:
 
 
 @dataclass(frozen=True)
+class QuestReward:
+    """The reward of one turned-in quest that is no writ: rep, Favor and at most Sealed Writs."""
+    quest: int
+    title: str | None
+    rep: int
+    favor: int
+    diplomat: bool
+    diplomat_rank: int | None = None   # Diplomat rank when the window closed; None: not read
+
+
+@dataclass(frozen=True)
 class Mixed:
     reason: str
 
@@ -70,7 +85,7 @@ class Other:
     pass
 
 
-Event = Fill | TurnIn | Pouch | Writ | ReceiptBuy | ReceiptUse | Container | Mixed | Other
+Event = Fill | TurnIn | Pouch | Writ | ReceiptBuy | ReceiptUse | Container | QuestReward | Mixed | Other
 
 
 @dataclass(frozen=True)
@@ -88,6 +103,7 @@ class Ids:
     faction_ids: dict[str, int] = field(default_factory=dict)
     diplomat_spell: int = 0
     performance_spell: int = 0
+    sealed_writs: frozenset[int] = frozenset()
 
 
 def _num(v) -> int:
@@ -106,6 +122,7 @@ class Window:
     merchant: bool
     diplomat: bool
     talents: dict[int, int] = field(default_factory=dict)   # [spell ID] = Legacy talent rank, read when it closed
+    titles: dict[int, str] = field(default_factory=dict)    # [quest ID] = title of a turned-in quest, when known
 
 
 def _talents(raw) -> dict[int, int]:
@@ -116,6 +133,18 @@ def _talents(raw) -> dict[int, int]:
         except (TypeError, ValueError):
             continue
         if _int(v) and v >= 0:
+            out[key] = v
+    return out
+
+
+def _titles(raw) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for k, v in (raw if isinstance(raw, dict) else {}).items():
+        try:
+            key = int(k)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(v, str) and v:
             out[key] = v
     return out
 
@@ -142,7 +171,8 @@ def window(rec: dict, ids: Ids) -> Window:
         quests = []
     return Window(items, _num(data.get("money", 0)), _num(data.get("favor", 0)), rep,
                   reaction if _int(reaction) else None, quests,
-                  bool(data.get("merchant")), bool(data.get("diplomat")), _talents(data.get("talents")))
+                  bool(data.get("merchant")), bool(data.get("diplomat")), _talents(data.get("talents")),
+                  _titles(data.get("titles")))
 
 
 def _kind(item: int, ids: Ids) -> str | None:
@@ -181,8 +211,8 @@ def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
         for i in sorted(w.items):
             if i in ids.writs and i != wid:
                 return Mixed(f"writ {item(i)} does not match quest {q}")
-        if w.favor:
-            return None
+        if w.favor:   # a writ gives no Favor: another turn-in (a one-time quest) closed in the same window
+            return Mixed(f"writ quest {q} with {w.favor:+d} Favor: space turn-ins at least 3 seconds apart")
         allowed = {wid: -1}
     elif not w.quests:   # fallback (b): no favor condition
         writs = [i for i in w.items if i in ids.writs]
@@ -196,12 +226,30 @@ def _writ(w: Window, ids: Ids) -> Writ | Mixed | None:
         req, qty = ids.writ_items[wid]
         allowed[req] = -qty
     pouches = [i for i in w.items if i in ids.pouches]
-    if len(pouches) != 1 or w.items[pouches[0]] != 1 or w.rep <= 0:
+    if w.rep <= 0:
+        return None
+    if pouches:
+        if len(pouches) != 1 or w.items[pouches[0]] != 1:
+            return None
+        pouch: int | None = pouches[0]
+    elif w.money > 0:   # paid in money, no pouch (row 9a-a reports it)
+        pouch = None
+    else:
         return None
     for i, d in w.items.items():
-        if i != pouches[0] and allowed.get(i) != d:
+        if i != pouch and allowed.get(i) != d:
             return None
-    return Writ(wid, pouches[0], w.rep)
+    return Writ(wid, pouch, w.rep, w.money, w.diplomat, w.talents.get(ids.diplomat_spell))
+
+
+def _quest_reward(w: Window, ids: Ids) -> QuestReward | None:
+    """One turned-in quest that is no writ quest, rep gained, and no watched item moved but Sealed Writs gained."""
+    if len(w.quests) != 1 or not _int(w.quests[0]) or w.quests[0] in ids.writ_quests or w.rep <= 0:
+        return None
+    if any(i not in ids.sealed_writs or d < 1 for i, d in w.items.items()):
+        return None
+    q = w.quests[0]
+    return QuestReward(q, w.titles.get(q), w.rep, w.favor, w.diplomat, w.talents.get(ids.diplomat_spell))
 
 
 def _mixed_reason(w: Window, ids: Ids) -> str | None:
@@ -243,6 +291,9 @@ def classify(rec: dict, ids: Ids) -> Event:
             return ReceiptUse()
     if not items and ids.container_quest in w.quests and w.rep > 0 and w.favor == 0:
         return Container(w.rep, w.diplomat, w.talents.get(ids.diplomat_spell))
+    qr = _quest_reward(w, ids)
+    if qr is not None:
+        return qr
     reason = _mixed_reason(w, ids)
     if reason is not None:
         return Mixed(reason)

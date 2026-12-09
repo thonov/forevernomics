@@ -123,6 +123,31 @@ describe("change recorder", function()
     assert.is_nil(d.money); assert.is_nil(d.favor); assert.is_nil(d.items); assert.is_nil(d.rep)
   end)
 
+  it("records the titles of turned-in quests whose title is known", function()
+    local ns, fake = boot({ questTitles = { [95001] = "You're Hired!" } })
+    fake.ctl.fire("QUEST_TURNED_IN", 95001, 0, 0)
+    fake.ctl.fire("QUEST_TURNED_IN", 95002, 0, 0)
+    fake.ctl.advance(2)
+    local d = changes(ns)[1].data
+    assert.same({ 95001, 95002 }, d.quests)
+    assert.same({ [95001] = "You're Hired!" }, d.titles)
+  end)
+
+  it("reads a title at the window close when it was unknown at the turn-in", function()
+    local ns, fake = booted()
+    fake.ctl.fire("QUEST_TURNED_IN", 95003, 0, 0)
+    fake.ctl.state.questTitles[95003] = "Special Deliveries"
+    fake.ctl.advance(2)
+    assert.same({ [95003] = "Special Deliveries" }, changes(ns)[1].data.titles)
+  end)
+
+  it("records no titles when none is known", function()
+    local ns, fake = booted()
+    fake.ctl.fire("QUEST_TURNED_IN", 94004, 0, 0)
+    fake.ctl.advance(2)
+    assert.is_nil(changes(ns)[1].data.titles)
+  end)
+
   it("flags a merchant that was open during the window", function()
     local ns, fake = booted()
     local s = fake.ctl.state
@@ -435,5 +460,11 @@ describe("quest recorder", function()
     local ns, fake = boot()
     fake.ctl.fire("QUEST_ACCEPTED", 94004)
     assert.same({ accepted = 94004 }, kind(ns, "quest")[1].data)
+  end)
+
+  it("records the title of an accepted quest when it is known", function()
+    local ns, fake = boot({ questTitles = { [95001] = "You're Hired!" } })
+    fake.ctl.fire("QUEST_ACCEPTED", 95001)
+    assert.same({ accepted = 95001, title = "You're Hired!" }, kind(ns, "quest")[1].data)
   end)
 end)

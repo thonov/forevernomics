@@ -1,6 +1,6 @@
 from gendata.checks import m1
-from gendata.ingest.changes import (Container, Fill, Mixed, Other, Pouch, ReceiptBuy, ReceiptUse, TurnIn, Writ,
-                                    classify)
+from gendata.ingest.changes import (Container, Fill, Mixed, Other, Pouch, QuestReward, ReceiptBuy, ReceiptUse, TurnIn,
+                                    Writ, classify, window)
 from gendata.ingest.context import Context
 
 
@@ -85,3 +85,55 @@ def test_ids_from_tables(ingest_env):
     assert ids.writ_quests == {94004: 264011, 94237: 264037, 94289: 264089}
     assert (ids.receipt, ids.container, ids.container_quest) == (262902, 262917, 93862)
     assert ids.faction_ids == {"Alliance": 2586, "Horde": 2587}
+
+
+def test_writ_carries_money_and_diplomat(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    base = {"284585": 1, "10498": -1}
+    assert classify(H(ch(base, rep={"2587": 229}, money=500, diplomat=True, talents={"1225485": 1},
+                         quests=[94289])), ids) == Writ(264089, 284585, 229, 500, True, 1)
+    assert classify(H(ch(base, rep={"2587": 225}, diplomat=True, quests=[94289])), ids) ==         Writ(264089, 284585, 225, 0, True, None)
+
+
+def test_writ_paying_money_without_a_pouch(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    assert classify(H(ch({"10498": -1}, rep={"2587": 225}, money=25000, quests=[94289])), ids) ==         Writ(264089, None, 225, 25000)
+    # the no-quest fallback too
+    assert classify(H(ch({"264089": -1, "10498": -1}, rep={"2587": 225}, money=25000)), ids) ==         Writ(264089, None, 225, 25000)
+    # neither pouch nor money: no writ
+    assert classify(H(ch({"10498": -1}, rep={"2587": 225}, quests=[94289])), ids) == Other()
+    # an item the writ does not ask for
+    assert classify(H(ch({"10498": -1, "3391": -1}, rep={"2587": 225}, money=25000, quests=[94289])), ids) == Other()
+
+
+def test_writ_window_with_favor_is_mixed(ingest_env):
+    # a writ turned in with a one-time quest (it gives Favor) in the same window: never measured as a writ
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    v = classify(H(ch({"10498": -1}, rep={"2587": 3225}, money=25000, favor=25, quests=[94289, 95001])), ids)
+    assert isinstance(v, Mixed) and "94289" in v.reason and "Favor" in v.reason
+
+
+def test_quest_reward(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    data = ch(rep={"2587": 3000}, favor=25, quests=[95001], titles={"95001": "You're Hired!"})
+    assert classify(H(data), ids) == QuestReward(95001, "You're Hired!", 3000, 25, False, None)
+    # Diplomat, and a Sealed Writ in the bags (were it watched)
+    data = ch({"262888": 1}, rep={"2587": 3060}, favor=25, quests=[95001], diplomat=True, talents={"1225485": 1})
+    assert classify(H(data), ids) == QuestReward(95001, None, 3060, 25, True, 1)
+    # a watched item other than a Sealed Writ: not a quest reward
+    assert not isinstance(classify(H(ch({"248690": -1}, rep={"2587": 3000}, favor=25, quests=[95001])), ids),
+                          QuestReward)
+    assert not isinstance(classify(H(ch({"248767": -1}, rep={"2587": 3000}, favor=25, quests=[95001])), ids),
+                          QuestReward)
+    # no rep, two quests, a writ quest, the container quest: not a quest reward
+    assert classify(H(ch(favor=25, quests=[95001])), ids) == Other()
+    assert classify(H(ch(rep={"2587": 7000}, favor=55, quests=[95001, 95002])), ids) == Other()
+    assert classify(H(ch(rep={"2587": 50}, quests=[93862])), ids) == Container(50, False)
+
+
+def test_window_titles(ingest_env):
+    ids = m1.ids(Context.load([], ingest_env.data, ingest_env.hand))
+    w = window(H(ch(quests=[1, 2], titles={"1": "A", "2": "", "x": "B", "3": 7})), ids)
+    assert w.titles == {1: "A"}
+    assert window(H(ch(titles="bad")), ids).titles == {}
+    assert ids.sealed_writs == frozenset({262888, 262889, 262890})

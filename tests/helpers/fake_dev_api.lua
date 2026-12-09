@@ -30,6 +30,7 @@ local function defaults()
     inboxShown = nil, inboxTotal = nil, -- GetInboxNumItems() (default inboxCount; total defaults to shown)
     merchantItems = {}, -- GetMerchantItems() entries
     openRecipes = nil, -- GetOpenRecipes() result
+    questTitles = {}, -- [questID] = title once the client knows it
   }
 end
 
@@ -146,6 +147,7 @@ function FakeDevAPI.new(state)
     return nil
   end
   function fake.IsSpellKnown(id) return s.spells[id] == true end
+  function fake.QuestTitle(id) return s.questTitles[id] end
   -- state.legacy: [spellID] = rank; nil when the talent data is not readable
   function fake.LegacyRanks(spellIDs)
     if s.legacy == nil then return nil end

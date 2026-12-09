@@ -551,3 +551,153 @@ def test_turnins_after_a_hotfix_of_crates_filled_before_it_are_ignored(ingest_en
     assert v.evidence == ["1 fill before hotfix hf1 ignored", "2 turn-ins of sealed crates filled before hotfix hf1 ignored"]
     v = judge("9.7", [fill(t=900), fill(t=1005), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
     assert v.status == "pass" and v.evidence == ["1 fill before hotfix hf1 ignored"]
+
+
+# -- 9a-e writ rep -------------------------------------------------------------------------------------------
+
+def jwrit(rep, t, **kw):
+    """A Journeyman writ (264011: quest 94004, asks 3391 x1) that gives the Journeyman pouch."""
+    return change({"284584": 1, "3391": -1}, t=t, rep={"2587": rep}, quests=[94004], **kw)
+
+
+def ewrit(rep, t, **kw):
+    """An Expert writ (264089: quest 94289, asks 10498 x1) that gives the Expert pouch."""
+    return change({"284585": 1, "10498": -1}, t=t, rep={"2587": rep}, quests=[94289], **kw)
+
+
+def test_writ_rep_per_tier(ingest_env):
+    v = judge("9a-e", [jwrit(175, 900), ewrit(225, 910), ewrit(225, 920)], ingest_env)
+    assert v.status == "pass"
+    assert v.edits == [
+        Measured("Rewards.Journeyman.rep", 175, "measured in game 1.60.1.fixture: 1 writ gave 175 rep"),
+        Measured("Rewards.Expert.rep", 225, "measured in game 1.60.1.fixture: 2 writs gave 225 rep")]
+    assert v.note == "Journeyman 175 rep; Expert 225 rep"
+    assert "900: writ 264011 (Journeyman) gave 175 rep" in v.evidence
+    assert judge("9a-e", [], ingest_env).status == "open"
+
+
+def test_writ_rep_removes_the_diplomat_rank(ingest_env):
+    recs = [ewrit(135, 900, diplomat=True, talents={"1225485": 4}), ewrit(125, 910, talents={"1225485": 0})]
+    v = judge("9a-e", recs, ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.rep", 125)}
+    assert v.edits[0].reason == "measured in game 1.60.1.fixture: 2 writs gave 125 rep after removing Diplomat"
+    assert "Expert 125 rep (Diplomat removed)" in v.note
+    assert "900: writ 264089 (Expert) gave 135 rep at Diplomat rank 4 (base 125)" in v.evidence
+
+
+def test_writ_rep_with_diplomat_unread_or_unsure_is_unattributed(ingest_env):
+    v = judge("9a-e", [ewrit(137, 900, diplomat=True)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "writ rep: Diplomat adds a bonus whose rank was not read" in v.note
+    v = judge("9a-e", [jwrit(82, 900, talents={"1225485": 5})], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "writ 264011 rep 82 fits no single base at Diplomat rank 5" in v.note
+
+
+def test_writ_rep_disagreeing_needs_you(ingest_env):
+    v = judge("9a-e", [ewrit(225, 900), ewrit(230, 910)], ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert 'Expert writs gave 225, 230 rep; check in game, then edit Data/Overrides.lua ["Rewards.Expert.rep"]' \
+        in v.note
+
+
+def test_writ_rep_before_a_hotfix_is_ignored(ingest_env):
+    recs = [ewrit(125, 900), ewrit(225, 1000), dict(ewrit(125, 1010), t=None)]
+    assert judge("9a-e", recs, ingest_env).status == "needs you"   # no hotfix: 125 and 225 disagree
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Rewards.Expert.rep"]))
+    v = judge("9a-e", recs, ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.Expert.rep", 225)}
+    assert v.evidence[0] == "2 writs before hotfix hf1 ignored"
+
+
+def test_mixed_writ_window_is_unattributed_on_writ_rep(ingest_env):
+    v = judge("9a-e", [change({"284585": 1, "264011": -1}, t=900, rep={"2587": 125}, quests=[94289])], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "900: writ {item:264011} does not match quest 94289" in v.note
+    # a writ turned in with a one-time quest in the same window
+    merged = change({"10498": -1}, t=910, rep={"2587": 3225}, money=25000, favor=25, quests=[94289, 95001])
+    for row in ("9a-a", "9a-e"):
+        v = judge(row, [merged], ingest_env)
+        assert v.status == "unattributed" and v.edits == [], row
+
+
+def test_writ_paying_money_without_a_pouch_needs_you_on_pouch_ids(ingest_env):
+    rec = change({"10498": -1}, t=900, rep={"2587": 225}, money=25000, quests=[94289])
+    v = judge("9a-a", [rec], ingest_env)
+    assert v.status == "needs you" and v.edits == []
+    assert v.findings == ["writ 264089 paid 25000 copper without a pouch (t=900): the pouch data may be obsolete, or "
+                          "the pouch was opened in the same window; check in game"]
+    assert "900: writ 264089 gave no pouch, 25000 copper, 225 rep" in v.evidence
+    assert pv(judge("9a-e", [rec], ingest_env)) == {("Rewards.Expert.rep", 225)}
+    assert judge("9.11", [rec, pouch(7400, 1000), pouch(7600, 1010)], ingest_env).status == "unattributed"
+
+
+# -- 9a-f one-time quests --------------------------------------------------------------------------------------
+
+def hired(rep=3000, favor=25, t=2000, quest=95001, title="You're Hired!", **kw):
+    titles = {str(quest): title} if title else {}
+    return change(t=t, rep={"2587": rep}, favor=favor, quests=[quest], titles=titles, **kw)
+
+
+def test_one_time_quests_measured(ingest_env):
+    recs = [hired(), hired(4000, 30, 2100, 95002, "Special Deliveries")]
+    v = judge("9a-f", recs, ingest_env)
+    assert v.status == "pass"
+    assert pv(v) == {("Rewards.youreHired.rep", 3000), ("Rewards.youreHired.favor", 25),
+                     ("Rewards.specialDeliveries.rep", 4000), ("Rewards.specialDeliveries.favor", 30)}
+    assert all(e.confidence == "C" for e in v.edits)
+    assert v.edits[0].reason == "measured in game 1.60.1.fixture: You're Hired! (quest 95001) gave 3000 rep"
+    assert "You're Hired! (quest 95001): 3000 rep, 25 Favor" in v.note
+    assert "2000: quest 95001 You're Hired! gave 3000 rep, 25 Favor" in v.evidence
+
+
+def test_one_time_quest_id_edited_when_the_data_has_the_path(ingest_env):
+    rewards = ingest_env.data / "Rewards.lua"
+    text = rewards.read_text(encoding="utf-8")
+    rewards.write_text(text.replace("  firstCrate =", "  youreHired = { quest = 1, rep = 3000 },\n  firstCrate ="),
+                       encoding="utf-8", newline="\n")
+    v = judge("9a-f", [hired()], ingest_env)
+    assert ("Rewards.youreHired.quest", 95001) in pv(v)
+
+
+def test_one_time_quest_open_and_other_titles(ingest_env):
+    assert judge("9a-f", [], ingest_env).status == "open"
+    v = judge("9a-f", [hired(title="Some Other Quest"), hired(title=None)], ingest_env)
+    assert v.status == "open" and v.edits == []
+
+
+def test_one_time_quest_diplomat(ingest_env):
+    v = judge("9a-f", [hired(3300, diplomat=True, talents={"1225485": 5})], ingest_env)
+    assert pv(v) == {("Rewards.youreHired.rep", 3000), ("Rewards.youreHired.favor", 25)}
+    assert v.edits[0].reason.endswith("gave 3000 rep after removing Diplomat")
+    v = judge("9a-f", [hired(3060, diplomat=True)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.youreHired.favor", 25)}   # pass outranks unattributed
+    assert "You're Hired! rep: Diplomat adds a bonus whose rank was not read" in v.note
+    v = judge("9a-f", [hired(3060, favor=0, diplomat=True)], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+
+
+def test_one_time_quest_disagreeing_needs_you(ingest_env):
+    v = judge("9a-f", [hired(), hired(3100, t=2100)], ingest_env)
+    assert v.status == "needs you" and ("Rewards.youreHired.rep", 3000) not in pv(v)
+    assert "You're Hired! rep disagrees (3000, 3100)" in v.note
+
+
+def test_one_time_quest_before_a_hotfix_is_ignored(ingest_env):
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], ["Rewards.youreHired.rep", "Rewards.youreHired.favor"]))
+    v = judge("9a-f", [hired(t=1990)], ingest_env)
+    assert v.status == "open" and v.edits == [] and v.evidence[0] == "1 quest turn-in before hotfix hf1 ignored"
+    v = judge("9a-f", [hired(t=1990), hired(t=2000)], ingest_env)
+    assert v.status == "pass" and len(v.edits) == 2
+
+
+def test_one_time_quest_merged_window_is_unattributed(ingest_env):
+    merged = change({"248767": -1}, t=2000, rep={"2587": 3000}, favor=40, quests=[95001],
+                    titles={"95001": "You're Hired!"})
+    v = judge("9a-f", [merged], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert "2000: " in v.note
+    two = change(t=2010, rep={"2587": 7000}, favor=55, quests=[95001, 95002],
+                 titles={"95001": "You're Hired!", "95002": "Special Deliveries"})
+    v = judge("9a-f", [two], ingest_env)
+    assert v.status == "unattributed" and v.edits == []

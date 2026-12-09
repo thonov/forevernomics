@@ -11,8 +11,8 @@ from collections import Counter
 from fractions import Fraction
 from typing import Any
 
-from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, ReceiptBuy, ReceiptUse, TurnIn, Writ,
-                                    classify, window)
+from gendata.ingest.changes import (Container, Fill, Ids, Mixed, Other, Pouch, QuestReward, ReceiptBuy, ReceiptUse,
+                                    TurnIn, Writ, classify, window)
 from gendata.ingest.context import Context
 from gendata.ingest.edits import DELETE, HandValue, Measured, current
 from gendata.ingest.evidence import fn_fields, record_order
@@ -46,6 +46,9 @@ DOUBLED_AGREE = 3
 REACTIONS = {4: "Neutral", 5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
 BLUE_SEALED = range(248775, 248780)
 TIERS = ("Journeyman", "Expert", "Artisan")
+# One-time quests of the 2026-12-08 hotfix, by title (their quest IDs are not known yet): Rewards key of each.
+# [L] docs/superpowers/specs/2026-12-09-hotfix-tracking-design.md
+ONE_TIME = {"You're Hired!": "youreHired", "Special Deliveries": "specialDeliveries"}
 
 MD_PARENTS = {"9": ("9.3", "9.7", "9.11")}
 
@@ -329,7 +332,7 @@ def _writs(ctx: Context) -> Verdict:
                             "the factionWrits listing may be wrong")
         elif listed == f:
             findings.append(f"Writ {wid} is listed {f} but cannot be accepted on {f}: the listing may be wrong "
-                            "or the writ is gated (standing, daily, already done); check in game")
+                            "or the writ is gated (standing, one-time, already done, or level 20/35); check in game")
         else:
             findings.append(f"Writ {wid} (no faction listed) cannot be accepted on {f}: it may be {other}-only, "
                             "or gated; check in game")
@@ -515,7 +518,9 @@ def ids(ctx: Context) -> Ids:
                     if isinstance(e, dict) and _int(e.get("item")) and _int(e.get("qty"))},
         writ_quests={e["quest"]: w for w, e in writs.items() if isinstance(e, dict) and _int(e.get("quest"))},
         receipt=RECEIPT, container=CONTAINER, container_quest=CONTAINER_QUEST, faction_ids=dict(FACTION_IDS),
-        diplomat_spell=DIPLOMAT, performance_spell=PERFORMANCE)
+        diplomat_spell=DIPLOMAT, performance_spell=PERFORMANCE,
+        sealed_writs=frozenset(v["sealedWrit"] for v in rewards.values()
+                               if isinstance(v, dict) and _int(v.get("sealedWrit"))))
 
 
 def _events(ctx: Context) -> tuple[Ids, list[tuple[dict, Any]]]:
@@ -528,21 +533,25 @@ def _window_line(rec: dict, ev: Any, i: Ids) -> str:
     parts = [ev.reason] if isinstance(ev, Mixed) else []
     parts.append("items " + (", ".join(f"{item(k)}:{w.items[k]}" for k in sorted(w.items)) or "none"))
     if w.quests:
-        parts.append("quests " + ", ".join(str(q) for q in w.quests))
+        parts.append("quests " + ", ".join(str(q) + (f" ({w.titles[q]})" if q in w.titles else "")
+                                           for q in w.quests))
     return f"{rec['t']}: " + ", ".join(parts)
 
 
 def _mixed_rows(rec: dict, i: Ids) -> set[str]:
     """The rows a Mixed window is unattributed on: by the measured items it touches."""
     rows = set()
-    for item, d in window(rec, i).items.items():
+    w = window(rec, i)
+    for item, d in w.items.items():
         if item in i.pouches:
-            rows.add("9a-a" if d > 0 else "9.11")
+            rows |= {"9a-a", "9a-e"} if d > 0 else {"9.11"}
         elif item in i.sealed:
             rows.add("9.7")
         elif item in (i.receipt, i.container):
             rows.add("9a-b")
-    return rows or {"9a-a"}   # a writ that does not match its quest, with no measured item
+    if any(q in i.writ_quests for q in w.quests):   # a writ window, whatever else moved
+        rows |= {"9a-a", "9a-e"}
+    return rows or {"9a-a", "9a-e"}   # a writ that does not match its quest, with no measured item
 
 
 def _unexplained(row_id: str, events: list, i: Ids) -> tuple[list[str], bool]:
@@ -731,7 +740,7 @@ def _writ_pouches(ctx: Context, events: list) -> tuple[dict[str, dict[int, int]]
     per_tier: dict[str, dict[int, int]] = {}
     untiered: list[str] = []
     for _, ev in events:
-        if isinstance(ev, Writ):
+        if isinstance(ev, Writ) and ev.pouch is not None:
             tier = (writs.get(ev.writ) or {}).get("tier")
             if tier in TIERS:
                 per_tier.setdefault(tier, {}).setdefault(ev.pouch, ev.writ)
@@ -748,10 +757,19 @@ def _pouch_ids(ctx: Context) -> Verdict:
     per_tier, untiered = _writ_pouches(ctx, events)
     lines, mixed = _unexplained("9a-a", events, i)
     statuses: list[str] = ["unattributed"] * bool(untiered or mixed)
-    notes, edits, evidence = list(untiered), [], []
+    notes, edits, evidence, findings = list(untiered), [], [], []
     for r, ev in events:
-        if isinstance(ev, Writ):
+        if not isinstance(ev, Writ):
+            continue
+        if ev.pouch is not None:
             evidence.append(f"{r['t']}: writ {ev.writ} gave pouch {ev.pouch}, {ev.rep} rep")
+            continue
+        evidence.append(f"{r['t']}: writ {ev.writ} gave no pouch, {ev.money} copper, {ev.rep} rep")
+        findings.append(f"writ {ev.writ} paid {ev.money} copper without a pouch (t={r['t']}): the pouch data may be "
+                        "obsolete, or the pouch was opened in the same window; check in game")
+    if findings:
+        statuses.append("needs you")
+        notes.append(f"{_plural(len(findings), 'writ')} paid money without a pouch (see Findings)")
     for tier in TIERS:
         if tier not in per_tier:
             continue
@@ -768,7 +786,7 @@ def _pouch_ids(ctx: Context) -> Verdict:
     if not statuses:
         notes.insert(0, "no writ turned in yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
-                   evidence=evidence)
+                   evidence=evidence, findings=findings)
 
 
 def _pouch_value(ctx: Context) -> Verdict:
@@ -902,6 +920,174 @@ def _receipt(ctx: Context) -> Verdict:
         notes.insert(0, "no receipt bought or container turned in yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
                    evidence=evidence, carried=[_MIN_STANDING])
+
+
+class _Rep:
+    """Rep samples of one value with Diplomat removed as in `_receipt`: bases, and why a sample was not taken."""
+
+    def __init__(self, what: str):
+        self.what = what
+        self.bases: list[int] = []
+        self.boosted = False
+        self.notes: list[str] = []
+
+    def add(self, rep: int, diplomat: bool, rank: int | None, name: str) -> str:
+        """Take one sample; returns its evidence text after the raw rep."""
+        if rank is not None:
+            base = _base_rep(rep, rank)
+            if base is None:
+                self._note(f"{name} rep {rep} fits no single base at Diplomat rank {rank}")
+                return f" at Diplomat rank {rank} (no single base)"
+            self.bases.append(base)
+            self.boosted = self.boosted or rank > 0
+            return f" at Diplomat rank {rank} (base {base})" if rank else ""
+        if diplomat:
+            self._note(f"{self.what} rep: Diplomat adds a bonus whose rank was not read")
+            return ", Diplomat known (rank not read)"
+        self.bases.append(rep)
+        return ""
+
+    def _note(self, text: str) -> None:
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def reason(self) -> str:
+        return " after removing Diplomat" if self.boosted else ""
+
+
+def _writ_rep(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    writs = ctx.tables.get("Writs", {})
+    lines, mixed = _unexplained("9a-e", events, i)
+    statuses: list[str] = ["unattributed"] if mixed else []
+    notes: list[str] = []
+    edits: list = []
+    evidence: list[str] = []
+    ignored: Counter = Counter()
+    per_tier: dict[str, _Rep] = {}
+    counts: Counter = Counter()
+    for r, ev in events:
+        if not isinstance(ev, Writ):
+            continue
+        tier = (writs.get(ev.writ) or {}).get("tier")
+        if tier not in TIERS:
+            statuses.append("unattributed")
+            text = f"writ {item(ev.writ)} has no tier in Data/Writs.lua"
+            if text not in notes:
+                notes.append(text)
+            continue
+        path = f"Rewards.{tier}.rep"
+        if ctx.stale(r, path):
+            ignored[ctx.hotfixes.latest_id(path)] += 1
+            continue
+        s = per_tier.setdefault(tier, _Rep("writ"))
+        counts[tier] += 1
+        evidence.append(f"{r['t']}: writ {ev.writ} ({tier}) gave {ev.rep} rep"
+                        + s.add(ev.rep, ev.diplomat, ev.diplomat_rank, f"writ {ev.writ}"))
+    for tier in TIERS:
+        s = per_tier.get(tier)
+        if s is None:
+            continue
+        if s.notes:
+            statuses.append("unattributed")
+            notes += s.notes
+        bases = sorted(set(s.bases))
+        if len(bases) > 1:
+            statuses.append("needs you")
+            notes.append(f"{tier} writs gave {_join(bases)} rep; check in game, then edit Data/Overrides.lua "
+                         f'["Rewards.{tier}.rep"] value')
+        elif bases:
+            base = bases[0]
+            statuses.append("pass")
+            notes.append(f"{tier} {base} rep" + (" (Diplomat removed)" if s.boosted else ""))
+            edits.append(Measured(f"Rewards.{tier}.rep", base, f"measured in game {b}: "
+                                  f"{_plural(len(s.bases), 'writ')} gave {base} rep{s.reason()}"))
+    if not statuses:
+        notes.insert(0, "no writ turned in yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   evidence=_ignored(ignored, "writ") + evidence)
+
+
+def _one_time(ctx: Context) -> Verdict:
+    i, events = _events(ctx)
+    b = ctx.build
+    statuses: list[str] = []
+    notes: list[str] = []
+    edits: list = []
+    evidence: list[str] = []
+    lines: list[str] = []
+    ignored: Counter = Counter()
+    reps: dict[str, _Rep] = {}
+    favors: dict[str, list[int]] = {}
+    quests: dict[str, set[int]] = {}
+    for r, ev in events:
+        if not isinstance(ev, QuestReward):
+            # a one-time quest in a window that mixes it with something else: cannot be measured
+            w = window(r, i)
+            if any(w.titles.get(q) in ONE_TIME for q in w.quests):
+                statuses.append("unattributed")
+                lines.append(_window_line(r, ev, i))
+            continue
+        key = ONE_TIME.get(ev.title or "")
+        if key is None:
+            evidence.append(f"{r['t']}: quest {ev.quest} {ev.title or '(title unknown)'} gave {ev.rep} rep, "
+                            f"{ev.favor} Favor: not a one-time quest of this row")
+            continue
+        rep_path, favor_path = f"Rewards.{key}.rep", f"Rewards.{key}.favor"
+        stale = [p for p in (rep_path, favor_path) if ctx.stale(r, p)]
+        if stale:
+            ignored[ctx.hotfixes.latest_id(stale[0])] += 1
+        if len(stale) == 2:
+            continue
+        quests.setdefault(key, set()).add(ev.quest)
+        extra = ""
+        if rep_path not in stale:
+            extra = reps.setdefault(key, _Rep(ev.title or key)).add(ev.rep, ev.diplomat, ev.diplomat_rank, ev.title)
+        if favor_path not in stale and ev.favor > 0:
+            favors.setdefault(key, []).append(ev.favor)
+        evidence.append(f"{r['t']}: quest {ev.quest} {ev.title} gave {ev.rep} rep{extra}, {ev.favor} Favor")
+    for title, key in ONE_TIME.items():
+        if key not in quests:
+            continue
+        qs = sorted(quests[key])
+        head = f"{title} (quest {_join(qs)})"
+        why = f"measured in game {b}: {head}"
+        parts: list[str] = []
+        s = reps.get(key)
+        if s is not None:
+            if s.notes:
+                statuses.append("unattributed")
+                notes.extend(s.notes)
+            bases = sorted(set(s.bases))
+            if len(bases) > 1:
+                statuses.append("needs you")
+                notes.append(f"{title} rep disagrees ({_join(bases)}); check in game, then edit Data/Overrides.lua "
+                             f'["Rewards.{key}.rep"] value')
+            elif bases:
+                statuses.append("pass")
+                parts.append(f"{bases[0]} rep" + (" (Diplomat removed)" if s.boosted else ""))
+                edits.append(Measured(f"Rewards.{key}.rep", bases[0], f"{why} gave {bases[0]} rep{s.reason()}"))
+        fs = sorted(set(favors.get(key, [])))
+        if len(fs) > 1:
+            statuses.append("needs you")
+            notes.append(f"{title} Favor disagrees ({_join(fs)}); check in game, then edit Data/Overrides.lua "
+                         f'["Rewards.{key}.favor"] value')
+        elif fs:
+            statuses.append("pass")
+            parts.append(f"{fs[0]} Favor")
+            edits.append(Measured(f"Rewards.{key}.favor", fs[0], f"{why} gave {fs[0]} Favor"))
+        if len(qs) > 1:
+            statuses.append("needs you")
+            notes.append(f"{title} was turned in as quests {_join(qs)}; check in game")
+        elif current(ctx, f"Rewards.{key}.quest") is not None:
+            edits.append(Measured(f"Rewards.{key}.quest", qs[0], f"measured in game {b}: {title} is quest {qs[0]}"))
+        if parts:
+            notes.append(f"{head}: " + ", ".join(parts))
+    if not statuses:
+        notes.insert(0, "neither quest turned in yet")
+    return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
+                   evidence=_ignored(ignored, "quest turn-in") + evidence)
 
 
 # -- 9.3 AH cut ----------------------------------------------------------------------------------------------
@@ -1151,6 +1337,10 @@ ROWS: tuple[Row, ...] = (
     Row("9a-c", "First crate", "Not possible on this character", "E", _PASSIVE, _first_crate),
     Row("9a-d", "Names", "Press Read", "E",
         Action("read", reads=(("currency", FAVOR), ("faction", 2586), ("faction", 2587))), _names),
+    Row("9a-e", "Writ rep", "Turn in writs of each tier you can, one at a time, at least 3 seconds apart", "E",
+        _PASSIVE, _writ_rep),
+    Row("9a-f", "One-time quests", "Turn in the one-time quests You're Hired! and Special Deliveries when you reach "
+                                   "them, at least 3 seconds apart from anything else", "E", _PASSIVE, _one_time),
     Row("10", "Sign-off", "Review git diff, then commit", "F", _PASSIVE, _signoff),
 )
 
@@ -1185,7 +1375,7 @@ def finish(ctx: Context, verdicts: dict[str, Verdict]) -> None:
     ore = verdicts.get("4")
     if ore is not None and f"Crates.{ORE_CRATE}.options: ingest set" in ore.note:   # an Editor conflict
         _with_note(ore, _ORE_REDO)
-    excluded = ("6", "9a-c", "10")
+    excluded = ("6", "9a-c", "9a-f", "10")   # 9a-f: depends on the character's progress
     status = {r.id: (verdicts[r.id].status if r.id in verdicts else "open") for r in ROWS if r.id != "10"}
     k = sum(1 for i, s in status.items() if i not in excluded and s == "needs you")
     n = sum(1 for i, s in status.items() if i not in excluded and s not in ("pass", "differs", "needs you"))

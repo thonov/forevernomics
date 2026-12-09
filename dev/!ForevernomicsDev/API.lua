@@ -194,6 +194,12 @@ function API.IsSpellKnown(id)
   return safe(function() return C_SpellBook.IsSpellKnown(id) end) == true
 end
 
+-- A quest's title, or nil while the client does not know it (an empty title counts as unknown).
+function API.QuestTitle(id)
+  local title = safe(function() return C_QuestLog.GetTitleForQuestID(id) end)
+  if type(title) == "string" and title ~= "" then return title end
+end
+
 -- The Legacy talent trees: Professions, Adventure, Progression (Constants.LegacyConsts.LEGACY_TREE_*_ID).
 local LEGACY_TREES = { 1187, 1188, 1189 }
 

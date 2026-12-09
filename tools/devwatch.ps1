@@ -1,5 +1,6 @@
-# Developer watcher for the M1 in-game checklist: installs the junctions and
-# re-runs `gen_data.py ingest` whenever the game saves its SavedVariables.
+# Developer watcher for the M1 in-game checklist: installs the junctions, runs
+# `gen_data.py outdated` once at start (report only), and re-runs
+# `gen_data.py ingest` whenever the game saves its SavedVariables.
 # Runs on Windows PowerShell 5.1 and PowerShell 7.
 param(
     [string]$Game,
@@ -112,7 +113,37 @@ function Get-Newest {
     return $newest
 }
 
+# Start-up check for a newer Forever client build or changed upstream files. It only reports: whatever it
+# returns (0 up to date, 4 something to do, 1 the check failed), devwatch goes on to ingest.
+function Invoke-Outdated {
+    Write-Host 'devwatch: checking for a newer client build and changed upstream files...'
+    Push-Location $Root
+    try {
+        try {
+            # stdout only: with ErrorActionPreference Stop, redirected stderr would throw on Windows PowerShell
+            $out = @(& $Python (Join-Path $Root 'tools\gen_data.py') outdated)
+            $oc = $LASTEXITCODE
+        } catch {
+            $out = @("devwatch: cannot run ${Python}: $($_.Exception.Message)")
+            $oc = 1
+        }
+    } finally {
+        Pop-Location
+    }
+    if ($oc -eq 4) {
+        foreach ($line in $out) { Write-Host $line -ForegroundColor Yellow }
+        try { [Console]::Beep(660, 300) } catch { }
+    } elseif ($oc -eq 0) {
+        foreach ($line in $out) { Write-Host $line }
+    } else {
+        foreach ($line in $out) { Write-Host $line -ForegroundColor DarkGray }
+        Write-Host 'devwatch: the outdated check did not finish; going on with ingest' -ForegroundColor DarkGray
+    }
+}
+
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { }
+
+try { Invoke-Outdated } catch { Write-Host "devwatch: outdated check skipped: $($_.Exception.Message)" -ForegroundColor DarkGray }
 
 $lastSeen = Get-Newest
 $code = Invoke-Ingest

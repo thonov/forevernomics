@@ -108,9 +108,10 @@ def _unpinned(pin: Pin, file: str) -> GenError:
                     "rerun fetch with --update-pins")
 
 
-def _download(pin: Pin, file: str, opener) -> bytes:
-    url = url_for(pin, file)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _get(url: str, opener, headers: dict[str, str] | None = None, *, what: str | None = None) -> bytes:
+    """GET `url` through `opener` with the generator's User-Agent and timeout; any failure is a GenError
+    ("HTTP <code> <url>", or "download failed: <what or url>: <reason>")."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     resp = None
     try:
         resp = opener(req, timeout=TIMEOUT)
@@ -121,11 +122,15 @@ def _download(pin: Pin, file: str, opener) -> bytes:
     except urllib.error.HTTPError as e:
         raise GenError(f"HTTP {e.code} {url}") from e
     except OSError as e:
-        raise GenError(f"download failed: {pin.name} {file}: {e}") from e
+        raise GenError(f"download failed: {what or url}: {e}") from e
     finally:
         close = getattr(resp, "close", None)
         if close:
             close()
+
+
+def _download(pin: Pin, file: str, opener) -> bytes:
+    return _get(url_for(pin, file), opener, what=f"{pin.name} {file}")
 
 
 def fetch(pin: Pin, cache: Path, *, opener=urllib.request.urlopen,

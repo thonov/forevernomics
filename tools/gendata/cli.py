@@ -103,6 +103,18 @@ def cmd_verify(args) -> int:
     return 0
 
 
+def cmd_outdated(args) -> int:
+    from . import outdated  # outdated imports build, which imports needed_sources from this module
+
+    doc, pins = sources.load_pins(args.sources)
+    report = outdated.check(doc, pins, cache=args.cache, data_dir=args.data, hand_file=args.hand,
+                            hotfix_file=args.hotfixes, opener=urllib.request.urlopen, sleep=time.sleep,
+                            clock=time.monotonic)
+    for line in report.lines:
+        print(line)
+    return report.code
+
+
 def cmd_ingest(args) -> int:
     from .ingest.run import IngestPaths, run_ingest  # run imports REPO and default_paths from this module
 
@@ -144,6 +156,12 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--hand", type=Path, default=d["hand"])
     v.add_argument("--hotfixes", type=Path, default=d["hotfixes"])
     v.set_defaults(func=cmd_verify)
+    o = sub.add_parser("outdated", help="report a newer Forever client build (and whether it changes the "
+                                        "generated data) and pinned upstream files that changed; exit 0 up to "
+                                        "date, 4 something to do, 1 the check failed")
+    for name in ("sources", "cache", "data", "hand", "hotfixes"):
+        o.add_argument("--" + name, type=Path, default=d[name])
+    o.set_defaults(func=cmd_outdated)
     i = sub.add_parser("ingest", help="judge the in-game checklist recordings, edit data, rebuild and report")
     i.add_argument("--wtf", type=Path, required=True)
     i.add_argument("--milestone", default="m1")

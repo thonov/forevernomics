@@ -23,7 +23,8 @@ ns.Data.Overrides = {
 }
 """
 
-_PATH = re.compile(r"^(Crates|Writs|Rewards|Recipes|Vendor)\.[A-Za-z0-9_]+(\.[A-Za-z][A-Za-z0-9]*)?$")
+# Shared with hotfixes.py (set paths use the same syntax, restricted to field paths).
+PATH = re.compile(r"^(Crates|Writs|Rewards|Recipes|Vendor)\.[A-Za-z0-9_]+(\.[A-Za-z][A-Za-z0-9]*)?$")
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ def parse_overrides(text: str, filename: str = "Data/Overrides.lua") -> dict[str
         def fail(msg: str, path=path) -> GenError:
             return GenError("%s: %s: %s" % (filename, path, msg))
 
-        if not isinstance(path, str) or not _PATH.fullmatch(path):
+        if not isinstance(path, str) or not PATH.fullmatch(path):
             raise fail(
                 "path must look like Table.key or Table.key.field "
                 "(Table one of Crates, Writs, Rewards, Recipes, Vendor)"

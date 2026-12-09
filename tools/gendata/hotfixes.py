@@ -11,6 +11,7 @@ File shape:
 - `set` values are applied by the generator on top of the sources (`compare.resolve`). `was` (optional) is
   the Lua text every upstream source is expected to show until it catches up.
 - `affects` names further paths (`*` = one dot-separated segment) whose in-game evidence before `at` is void.
+- Set paths name a field. `Writs.<id>.rep` is refused: the build derives it from `Rewards.<tier>.rep`.
 - An entry *touches* a path when one of its `set` paths equals it or one of its `affects` patterns matches it.
 
 A missing file is an empty log with `text == ""`. Errors read `<file>: hotfixes[i].<field>: <problem>`.
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import GenError
-from .overrides import _PATH
+from .overrides import PATH
 
 LABELS = ("C", "L", "U")
 ENTRY_KEYS = frozenset({"id", "at", "source", "notes", "set", "affects"})
@@ -196,9 +197,11 @@ def load_hotfixes(path: Path | None) -> HotfixLog:
                 raise fail(sat, "expected an object")
             check_keys(s, sat, SET_KEYS)
             p = s.get("path")
-            if not isinstance(p, str) or not _PATH.fullmatch(p) or p.count(".") != 2:
-                raise fail(f"{sat}.path", "must look like Table.key.field "
-                                          "(Table one of Crates, Writs, Rewards, Recipes, Vendor)")
+            if not isinstance(p, str) or not PATH.fullmatch(p) or p.count(".") != 2:
+                raise fail(f"{sat}.path", "must name a field, Table.key.field; record-level paths are "
+                                          "not allowed (Table one of Crates, Writs, Rewards, Recipes, Vendor)")
+            if matches("Writs.*.rep", p):
+                raise fail(f"{sat}.path", "writ rep is derived from its tier; set Rewards.<tier>.rep instead")
             if any(x.path == p for x in sets):
                 raise fail(f"{sat}.path", "duplicate in this entry")
             if s.get("value") is None:

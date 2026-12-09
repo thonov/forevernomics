@@ -959,12 +959,28 @@ def _writ_rep(ctx: Context) -> Verdict:
     i, events = _events(ctx)
     b = ctx.build
     writs = ctx.tables.get("Writs", {})
-    lines, mixed = _unexplained("9a-e", events, i)
+    rep_paths = [f"Rewards.{t}.rep" for t in TIERS]
+
+    def cut_by(r: dict) -> str | None:
+        """The id of the latest hotfix touching writ rep, when the record predates one for every tier; else None."""
+        if all(ctx.stale(r, p) for p in rep_paths):
+            return ctx.hotfixes.latest_id(max(rep_paths, key=ctx.since))
+        return None
+
+    ignored: Counter = Counter()
+    windows_ignored: Counter = Counter()
+    kept = []
+    for r, ev in events:   # a Mixed window that cannot measure any tier is not worth a line
+        hid = cut_by(r) if isinstance(ev, Mixed) and "9a-e" in _mixed_rows(r, i) else None
+        if hid is not None:
+            windows_ignored[hid] += 1
+        else:
+            kept.append((r, ev))
+    lines, mixed = _unexplained("9a-e", kept, i)
     statuses: list[str] = ["unattributed"] if mixed else []
     notes: list[str] = []
     edits: list = []
     evidence: list[str] = []
-    ignored: Counter = Counter()
     per_tier: dict[str, _Rep] = {}
     counts: Counter = Counter()
     for r, ev in events:
@@ -972,6 +988,10 @@ def _writ_rep(ctx: Context) -> Verdict:
             continue
         tier = (writs.get(ev.writ) or {}).get("tier")
         if tier not in TIERS:
+            hid = cut_by(r)
+            if hid is not None:
+                ignored[hid] += 1
+                continue
             statuses.append("unattributed")
             text = f"writ {item(ev.writ)} has no tier in Data/Writs.lua"
             if text not in notes:
@@ -1006,7 +1026,7 @@ def _writ_rep(ctx: Context) -> Verdict:
     if not statuses:
         notes.insert(0, "no writ turned in yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
-                   evidence=_ignored(ignored, "writ") + evidence)
+                   evidence=_ignored(ignored, "writ") + _ignored(windows_ignored, "mixed window") + evidence)
 
 
 def _one_time(ctx: Context) -> Verdict:
@@ -1036,9 +1056,8 @@ def _one_time(ctx: Context) -> Verdict:
             continue
         rep_path, favor_path = f"Rewards.{key}.rep", f"Rewards.{key}.favor"
         stale = [p for p in (rep_path, favor_path) if ctx.stale(r, p)]
-        if stale:
-            ignored[ctx.hotfixes.latest_id(stale[0])] += 1
-        if len(stale) == 2:
+        if len(stale) == 2:   # counted only when nothing of the turn-in is used
+            ignored[ctx.hotfixes.latest_id(rep_path)] += 1
             continue
         quests.setdefault(key, set()).add(ev.quest)
         extra = ""
@@ -1046,7 +1065,8 @@ def _one_time(ctx: Context) -> Verdict:
             extra = reps.setdefault(key, _Rep(ev.title or key)).add(ev.rep, ev.diplomat, ev.diplomat_rank, ev.title)
         if favor_path not in stale and ev.favor > 0:
             favors.setdefault(key, []).append(ev.favor)
-        evidence.append(f"{r['t']}: quest {ev.quest} {ev.title} gave {ev.rep} rep{extra}, {ev.favor} Favor")
+        void = "".join(f" ({p.rsplit('.', 1)[1]} before hotfix {ctx.hotfixes.latest_id(p)} ignored)" for p in stale)
+        evidence.append(f"{r['t']}: quest {ev.quest} {ev.title} gave {ev.rep} rep{extra}, {ev.favor} Favor{void}")
     for title, key in ONE_TIME.items():
         if key not in quests:
             continue

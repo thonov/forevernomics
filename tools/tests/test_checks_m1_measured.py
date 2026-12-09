@@ -621,6 +621,17 @@ def test_mixed_writ_window_is_unattributed_on_writ_rep(ingest_env):
         assert v.status == "unattributed" and v.edits == [], row
 
 
+def test_mixed_writ_window_before_a_hotfix_of_every_tier_is_ignored(ingest_env):
+    rec = change({"284585": 1, "264011": -1}, t=900, rep={"2587": 125}, quests=[94289])
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Rewards.Journeyman.rep", "Rewards.Expert.rep"]))
+    v = judge("9a-e", [rec], ingest_env)   # Artisan is untouched: the window could still measure it
+    assert v.status == "unattributed"
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Rewards.*.rep"]))
+    v = judge("9a-e", [rec], ingest_env)
+    assert v.status == "open" and "900: " not in v.note
+    assert v.evidence == ["1 mixed window before hotfix hf1 ignored"]
+
+
 def test_writ_paying_money_without_a_pouch_needs_you_on_pouch_ids(ingest_env):
     rec = change({"10498": -1}, t=900, rep={"2587": 225}, money=25000, quests=[94289])
     v = judge("9a-a", [rec], ingest_env)
@@ -689,6 +700,13 @@ def test_one_time_quest_before_a_hotfix_is_ignored(ingest_env):
     assert v.status == "open" and v.edits == [] and v.evidence[0] == "1 quest turn-in before hotfix hf1 ignored"
     v = judge("9a-f", [hired(t=1990), hired(t=2000)], ingest_env)
     assert v.status == "pass" and len(v.edits) == 2
+
+
+def test_one_time_quest_stale_for_one_path_is_not_counted_ignored(ingest_env):
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [], ["Rewards.youreHired.favor"]))
+    v = judge("9a-f", [hired(t=1990)], ingest_env)
+    assert v.status == "pass" and pv(v) == {("Rewards.youreHired.rep", 3000)}
+    assert v.evidence == ["1990: quest 95001 You're Hired! gave 3000 rep, 25 Favor (favor before hotfix hf1 ignored)"]
 
 
 def test_one_time_quest_merged_window_is_unattributed(ingest_env):

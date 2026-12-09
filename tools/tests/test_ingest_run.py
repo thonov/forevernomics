@@ -386,3 +386,12 @@ def test_markers_never_reach_the_checklist_markdown():
     text = "\n".join(line for lines in blocks.values() for line in lines)
     assert "9a-c: sealed 248767 -1, 3402" in text and "- 2587 found" in text and "- M1 follow-up: 280179" in text
     assert "{item:" not in text and "{currency:" not in text and "{faction:" not in text
+
+
+def test_equivalent_build_is_applied_not_reported(ingest_env):
+    make_wtf(ingest_env.wtf.parent, [record("answer", {"row": "4", "subject": "248697", "choice": "only-11370"},
+                                            build="1.60.1.70999")])
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0
+    assert "reported only" not in report
+    assert re.search(r"^PASS +4 +Ore fill", report, re.M)

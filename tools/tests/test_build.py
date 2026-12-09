@@ -581,3 +581,54 @@ def test_cli_build_and_verify_take_hotfixes(tmp_path, capsys):
 
 def test_default_hotfixes_path():
     assert cli.default_paths()["hotfixes"] == REPO / "tools" / "hotfixes.json"
+
+
+# --- equivalent client builds ---
+
+def sources_with_equivalent(tmp_path, equivalent):
+    doc = json.loads((FIX / "sources.json").read_text(encoding="utf-8"))
+    if equivalent is None:
+        doc["sources"]["wago"].pop("equivalent", None)
+    else:
+        doc["sources"]["wago"]["equivalent"] = equivalent
+    src = tmp_path / "sources.json"
+    src.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    return src
+
+
+def test_meta_lists_equivalent_builds_in_wago_mode(tmp_path):
+    result, d = fixture_build(tmp_path, recipe_source="wago")
+    assert result.problems == []
+    assert d["Meta"]["equivalentBuilds"] == ["1.60.1.70999"]
+
+
+def test_meta_omits_equivalent_builds_in_none_mode(tmp_path):
+    _, d = fixture_build(tmp_path)
+    assert "equivalentBuilds" not in d["Meta"]
+
+
+def test_meta_omits_an_empty_equivalent_list(tmp_path):
+    for eq in (None, []):
+        _, d = fixture_build(tmp_path, recipe_source="wago", sources_file=sources_with_equivalent(tmp_path, eq))
+        assert "equivalentBuilds" not in d["Meta"]
+
+
+def test_equivalent_builds_are_part_of_the_stamp(tmp_path):
+    a, _ = fixture_build(tmp_path, recipe_source="wago")
+    b, _ = fixture_build(tmp_path, recipe_source="wago",
+                         sources_file=sources_with_equivalent(tmp_path, ["1.60.1.70999", "1.60.1.70998"]))
+    assert a.stamp != b.stamp
+
+
+def test_stamp_without_equivalent_builds_is_unchanged():
+    doc, _ = load_pins(FIX / "sources.json")
+    hand_text = (FIX / "hand_data.json").read_text(encoding="utf-8")
+    ov = (FIX_DATA / "Overrides.lua").read_text(encoding="utf-8")
+    with_list = compute_stamp(doc, hand_text, ov, "wago")
+    doc["sources"]["wago"]["equivalent"] = []
+    empty = compute_stamp(doc, hand_text, ov, "wago")
+    del doc["sources"]["wago"]["equivalent"]
+    assert compute_stamp(doc, hand_text, ov, "wago") == empty != with_list
+    none = compute_stamp(doc, hand_text, ov, "none")   # none mode does not use the wago pin
+    doc["sources"]["wago"]["equivalent"] = ["1.60.1.70999"]
+    assert compute_stamp(doc, hand_text, ov, "none") == none

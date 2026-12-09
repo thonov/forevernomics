@@ -583,3 +583,32 @@ def test_ore_conflict_after_an_ingest_says_how_to_redo(ingest_env):
     verdicts["4"] = Verdict("needs you", "no override Crates.248697.options; edit it")
     m1.finish(ctx, verdicts)
     assert "applied.json" not in verdicts["4"].note
+
+
+EQ = "1.60.1.70999"   # listed as equivalent in the fixture wago pin
+
+
+def version_line(tables, client):
+    return f"Forevernomics 0.1.0 | saved data schema 1 | data tables {tables} | client {client} (interface 16001)"
+
+
+def test_version_equivalent_client_passes(ingest_env):
+    v = judge("2", [record("slash", {"args": "version", "ok": True, "lines": [version_line(B, EQ)]}, build=EQ)],
+              ingest_env)
+    assert v.status == "pass" and v.edits == []
+    assert v.note == f"client {EQ} (equivalent to {B}), data tables {B}"
+
+
+def test_version_tables_must_be_the_data_build(ingest_env):
+    v = judge("2", [record("slash", {"args": "version", "ok": True, "lines": [version_line(EQ, B)]})], ingest_env)
+    assert v.status == "needs you"
+    assert v.note == f"client {B}, data tables {EQ}: rebuild the data for the client build"
+
+
+def test_load_treats_an_equivalent_session_as_ours(ingest_env):
+    ours = record("session", {"fnLoaded": True, "firstLoaded": True}, build=EQ)
+    v = judge("1", [ours], ingest_env)
+    assert v.status == "pass" and v.note == "no Forevernomics error since load"
+    stack = "Interface/AddOns/Forevernomics/Core/Probe.lua:3:"
+    v = judge("1", [ours, error("boom", stack=stack, session=1000, build=EQ)], ingest_env)
+    assert v.status == "needs you"

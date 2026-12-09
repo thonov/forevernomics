@@ -315,3 +315,40 @@ def test_cli_fetch_reports_errors(tmp_path, capsys):
     rc = cli.main(["fetch", "--sources", str(src), "--cache", str(tmp_path / "c")])
     assert rc == 1
     assert capsys.readouterr().out.startswith("error: no pinned sha256 for warlune a")
+
+
+# --- equivalent client builds ---
+
+def _pins_file(tmp_path, wago_extra):
+    doc = json.loads(SOURCES.read_text(encoding="utf-8"))
+    doc["sources"]["wago"].update(wago_extra)
+    p = tmp_path / "sources.json"
+    p.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    return p
+
+
+def test_pin_without_equivalent_has_none(tmp_path):
+    doc = json.loads(SOURCES.read_text(encoding="utf-8"))
+    doc["sources"]["wago"].pop("equivalent", None)
+    p = tmp_path / "sources.json"
+    p.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    _, pins = load_pins(p)
+    assert pins["wago"].equivalent == () and pins["warlune"].equivalent == ()
+
+
+def test_pin_reads_equivalent_builds(tmp_path):
+    _, pins = load_pins(_pins_file(tmp_path, {"equivalent": ["1.60.1.71200", "1.60.1.71100"]}))
+    assert pins["wago"].equivalent == ("1.60.1.71200", "1.60.1.71100")
+
+
+@pytest.mark.parametrize("bad", ["1.60.1.71200", [""], [3], ["1.60.1.71200", "1.60.1.71200"]])
+def test_pin_refuses_a_bad_equivalent_list(tmp_path, bad):
+    with pytest.raises(GenError, match=r"sources.json: sources.wago.equivalent: "):
+        load_pins(_pins_file(tmp_path, {"equivalent": bad}))
+
+
+def test_pin_refuses_its_own_ref_as_equivalent(tmp_path):
+    doc = json.loads(SOURCES.read_text(encoding="utf-8"))
+    ref = doc["sources"]["wago"]["ref"]
+    with pytest.raises(GenError, match="sources.wago.equivalent: lists the pinned build"):
+        load_pins(_pins_file(tmp_path, {"equivalent": [ref]}))

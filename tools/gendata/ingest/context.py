@@ -21,6 +21,10 @@ class Context:
     overrides: dict[str, Override]
     hand: dict
     build: str
+    builds: frozenset[str] = frozenset()   # the data build plus Meta.equivalentBuilds
+
+    def __post_init__(self) -> None:
+        self.builds = frozenset(self.builds) | {self.build}
 
     @classmethod
     def load(cls, records: list[dict], data_dir: Path, hand_file: Path) -> "Context":
@@ -42,17 +46,21 @@ class Context:
         meta = tables.get("Meta")
         if not isinstance(meta, dict) or "clientBuild" not in meta:
             raise GenError("Data/Meta.lua: missing clientBuild")
-        return cls(sorted(records, key=record_order), tables, overrides, hand, meta["clientBuild"])
+        equivalent = meta.get("equivalentBuilds", [])
+        if not isinstance(equivalent, list) or not all(isinstance(b, str) for b in equivalent):
+            raise GenError("Data/Meta.lua: equivalentBuilds is not a list of builds")
+        return cls(sorted(records, key=record_order), tables, overrides, hand, meta["clientBuild"],
+                   frozenset(equivalent))
 
     def all(self, *kinds: str) -> list[dict]:
         return [r for r in self.records if r["kind"] in kinds]
 
     def of(self, *kinds: str) -> list[dict]:
-        """Records of this data build only; build-less records never drive edits and are not foreign."""
-        return [r for r in self.all(*kinds) if r["build"] == self.build]
+        """Records of the data build or an equivalent one; build-less records never drive edits and are not foreign."""
+        return [r for r in self.all(*kinds) if r["build"] in self.builds]
 
     def foreign(self) -> list[dict]:
-        return [r for r in self.records if r["build"] is not None and r["build"] != self.build]
+        return [r for r in self.records if r["build"] is not None and r["build"] not in self.builds]
 
     def char(self) -> dict | None:
         def latest(pool: list[dict]) -> dict | None:

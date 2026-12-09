@@ -140,7 +140,7 @@ def _load(ctx: Context) -> Verdict:
     latest = _latest(ctx.of("session"))
     newest = _latest(ctx.all("session"))
     foreign = None
-    if newest is not None and newest["build"] != ctx.build and (latest is None or newest is not latest):
+    if newest is not None and newest["build"] not in ctx.builds and (latest is None or newest is not latest):
         foreign = f"latest session is build {newest['build']}, not {ctx.build}"
     if latest is None:
         return Verdict("open", "no session recorded yet" + (f"; {foreign}" if foreign else ""))
@@ -148,7 +148,7 @@ def _load(ctx: Context) -> Verdict:
     errors = []
     for r in ctx.all("error"):
         # the session is of this build; an error recorded before the build was known has none
-        if r["session"] != latest["session"] or r["build"] not in (None, ctx.build):
+        if r["session"] != latest["session"] or (r["build"] is not None and r["build"] not in ctx.builds):
             continue
         text = (str(r["data"].get("msg") or "") + "\n" + str(r["data"].get("stack") or "")).replace("\\", "/")
         if "addons/forevernomics/" in text.lower():
@@ -187,8 +187,9 @@ def _version(ctx: Context) -> Verdict:
         m, n = _TABLES_RE.search(line), _CLIENT_RE.search(line)
         if m and n:
             d, c = m.group(1), n.group(1)
-    if c == ctx.build and d == ctx.build:
-        return Verdict("pass", f"client {c}, data tables {d}")
+    if c in ctx.builds and d == ctx.build:
+        same = "" if c == ctx.build else f" (equivalent to {ctx.build})"
+        return Verdict("pass", f"client {c}{same}, data tables {d}")
     return Verdict("needs you", f"client {c or '?'}, data tables {d or '?'}: rebuild the data for the client build")
 
 

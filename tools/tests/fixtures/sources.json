@@ -27,6 +27,7 @@
       "kind": "wago-db2",
       "product": "wowf",
       "ref": "1.60.1.fixture",
+      "equivalent": ["1.60.1.70999"],
       "licence": "Blizzard client data",
       "files": {
         "SpellReagents.csv": "",

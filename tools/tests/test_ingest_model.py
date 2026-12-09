@@ -100,3 +100,30 @@ def test_combine_rejects_unknown_status():
 def test_bad_milestone_names(name):
     with pytest.raises(GenError, match="no checks for milestone"):
         checks.load(name)
+
+
+EQ = "1.60.1.70999"   # listed as equivalent in the fixture wago pin
+
+
+def test_context_accepts_equivalent_builds(ingest_env):
+    recs = [record("answer", {}, n=1), record("answer", {}, n=2, build=EQ),
+            record("answer", {}, n=3, build="1.60.1.71309")]
+    for r in recs: r["key"] = r["id"]
+    ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
+    assert ctx.build == "1.60.1.fixture"
+    assert ctx.builds == frozenset({"1.60.1.fixture", EQ})
+    assert [r["id"] for r in ctx.of("answer")] == [recs[0]["id"], recs[1]["id"]]
+    assert [r["id"] for r in ctx.foreign()] == [recs[2]["id"]]
+
+
+def test_context_without_equivalent_builds(ingest_env):
+    meta = ingest_env.data / "Meta.lua"
+    text = meta.read_text(encoding="utf-8")
+    kept = "\n".join(ln for ln in text.split("\n") if "equivalentBuilds" not in ln)
+    assert kept != text
+    meta.write_text(kept, encoding="utf-8", newline="\n")
+    recs = [record("answer", {}, n=1), record("answer", {}, n=2, build=EQ)]
+    for r in recs: r["key"] = r["id"]
+    ctx = Context.load(recs, ingest_env.data, ingest_env.hand)
+    assert ctx.builds == frozenset({"1.60.1.fixture"})
+    assert [r["id"] for r in ctx.foreign()] == [recs[1]["id"]]

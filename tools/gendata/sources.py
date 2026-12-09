@@ -26,6 +26,22 @@ class Pin:
     repo: str | None = None
     product: str | None = None
     licence: str | None = None
+    equivalent: tuple[str, ...] = ()   # older builds whose generated data is identical (wago pin)
+
+
+def _equivalent(path, name: str, s: dict) -> tuple[str, ...]:
+    raw = s.get("equivalent", [])
+    where = f"{Path(path).name}: sources.{name}.equivalent"
+    if not isinstance(raw, list):
+        raise GenError(f"{where}: must be a list of build strings")
+    for b in raw:
+        if not isinstance(b, str) or not b:
+            raise GenError(f"{where}: {b!r} is not a non-empty build string")
+    if len(set(raw)) != len(raw):
+        raise GenError(f"{where}: lists a build twice")
+    if s.get("ref") in raw:
+        raise GenError(f"{where}: lists the pinned build {s['ref']}")
+    return tuple(raw)
 
 
 def load_pins(path) -> tuple[dict, dict[str, Pin]]:
@@ -34,7 +50,7 @@ def load_pins(path) -> tuple[dict, dict[str, Pin]]:
     for name, s in doc["sources"].items():
         pins[name] = Pin(name, s["kind"], s["ref"], dict(s["files"]),
                          repo=s.get("repo"), product=s.get("product"),
-                         licence=s.get("licence"))
+                         licence=s.get("licence"), equivalent=_equivalent(path, name, s))
     return doc, pins
 
 

@@ -284,7 +284,7 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
                              checklist_lua.render(milestone, list(mod.ROWS), verdicts, mod.watch(ctx), ctx.build))
 
     # 7. report
-    foreign = [r for r in new if r.get("build") is not None and r["build"] != ctx.build]
+    foreign = [r for r in new if r.get("build") is not None and r["build"] not in ctx.builds]
     head = f"ingest {milestone}: {len(new)} new records"
     if foreign:
         builds = ", ".join(sorted({r["build"] for r in foreign}))

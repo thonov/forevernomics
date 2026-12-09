@@ -45,11 +45,14 @@ def _short(text: str) -> str:
 
 def compute_stamp(pins_doc: dict, hand_text: str, overrides_text: str, recipe_source: str,
                   hotfix_text: str = "") -> str:
-    """The hotfix log joins the stamp only when it has text, so a missing file keeps older stamps valid."""
+    """The hotfix log joins the stamp only when it has text, and a pin's equivalent builds only when it lists
+    some, so a missing file or list keeps older stamps valid."""
     used = {}
     for name in needed_sources(recipe_source):
         s = pins_doc["sources"][name]
         used[name] = {"ref": s["ref"], "files": s["files"]}
+        if s.get("equivalent"):
+            used[name]["equivalent"] = s["equivalent"]
     canon = {
         "generator": 1,
         "recipeSource": recipe_source,
@@ -274,7 +277,7 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     for name in names:
         meta_sources[name] = pins[name].ref
     files = {name: emit_file(name, tables[name], stamp) for name in GENERATED if name != "Meta"}
-    files["Meta"] = emit_file("Meta", {
+    meta = {
         "clientBuild": pins["wago"].ref if mode == "wago" else wl.meta["clientBuild"],
         "counts": counts,
         "craftRoute": mode == "wago",
@@ -284,7 +287,10 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
         "recipeSource": mode,
         "sources": meta_sources,
         "stamp": stamp,
-    }, stamp)
+    }
+    if mode == "wago" and pins["wago"].equivalent:
+        meta["equivalentBuilds"] = list(pins["wago"].equivalent)
+    files["Meta"] = emit_file("Meta", meta, stamp)
     return BuildResult({name: files[name] for name in GENERATED}, [], warnings, stamp, counts, mode)
 
 

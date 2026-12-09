@@ -281,7 +281,7 @@ freshness limit, price sources on/off (Auctionator, TSM), alert sound.
 
 ## 6. Data generation
 
-`tools/gen_data.py` writes `Data/*.lua` (except `Overrides.lua`) with a version stamp from pinned source files, through one adapter per source. It compares sources and **fails on any mismatch not settled in `Data/Overrides.lua`**. Each override records the chosen value, the reason and a confidence label (e.g. Artisan Ore bundle 11370 vs 11099). Server-side changes announced in Blizzard's hotfix notes go into `tools/hotfixes.json` (hand-edited, one dated and sourced entry per set of notes): the generator applies its values on top of the sources (a hotfixed path is never a source mismatch; an override on it goes to REVIEW; it warns "remove the entry" once a source shows the new value), and in-game ingest ignores evidence older than the latest entry touching a value.
+`tools/gen_data.py` writes `Data/*.lua` (except `Overrides.lua`) with a version stamp from pinned source files, through one adapter per source. It compares sources and **fails on any mismatch not settled in `Data/Overrides.lua`**. Each override records the chosen value, the reason and a confidence label (e.g. Artisan Ore bundle 11370 vs 11099). Server-side changes announced in Blizzard's hotfix notes go into `tools/hotfixes.json` (hand-edited, one dated and sourced entry per set of notes): the generator applies its values on top of the sources (a hotfixed path is never a source mismatch; an override on it goes to REVIEW; it warns "move the path from set to affects" once a source shows the new value, so the entry keeps its cut-off), and in-game ingest ignores evidence older than the latest entry touching a value.
 
 | Source | Use | Status |
 |---|---|---|

@@ -9,7 +9,8 @@ File shape:
 
 - `at` is the latest UTC instant the change can have gone live; it becomes an epoch int.
 - `set` values are applied by the generator on top of the sources (`compare.resolve`). `was` (optional) is
-  the Lua text every upstream source is expected to show until it catches up.
+  the Lua text every upstream source is expected to show until it catches up; then the build warns, and the path
+  moves from `set` to `affects` so the entry keeps its cut-off.
 - `affects` names further paths (`*` = one dot-separated segment) whose in-game evidence before `at` is void.
 - Set paths name a field. `Writs.<id>.rep` is refused: the build derives it from `Rewards.<tier>.rep`.
 - An entry *touches* a path when one of its `set` paths equals it or one of its `affects` patterns matches it.

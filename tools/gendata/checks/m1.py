@@ -193,6 +193,10 @@ def _version(ctx: Context) -> Verdict:
     if c in ctx.builds and d == ctx.build:
         same = "" if c == ctx.build else f" (equivalent to {ctx.build})"
         return Verdict("pass", f"client {c}{same}, data tables {d}")
+    if c in ctx.builds and d is not None:
+        # the client is right and the data is built for it: the addon still runs the data it loaded earlier
+        return Verdict("needs you", f"client {c}, data tables {d}: the addon has older data loaded; /reload so it "
+                                    f"loads the data for {ctx.build}, then press Run again")
     return Verdict("needs you", f"client {c or '?'}, data tables {d or '?'}: rebuild the data for the client build")
 
 
@@ -609,53 +613,42 @@ def _crate_favor(ctx: Context) -> Verdict:
     i, events = _events(ctx)
     b = ctx.build
     crates = ctx.tables.get("Crates", {})
-    members: dict[tuple, list[int]] = {}
-    for cid, c in crates.items():
-        if isinstance(c, dict):
-            members.setdefault((c.get("tier"), c.get("quality")), []).append(cid)
 
-    def stale(r: dict, g: tuple) -> str | None:
-        """The id of a hotfix touching the Favor of a crate in group g that the record predates, or None."""
-        for cid in sorted(members.get(g, [])):
-            path = f"Crates.{cid}.favor"
-            if ctx.stale(r, path):
-                return ctx.hotfixes.latest_id(path)
-        return None
+    def stale(r: dict, cid: Any) -> str | None:
+        """The id of a hotfix touching the crate's Favor that the record predates, or None."""
+        path = f"Crates.{cid}.favor"
+        return ctx.hotfixes.latest_id(path) if ctx.stale(r, path) else None
 
+    # A hotfix touching a crate's Favor voids the fills of that crate before it (they may have given another sealed
+    # crate). Turn-ins are kept: a sealed crate gives its own Favor, and its group comes from the kept fills.
     learned: dict[int, list[tuple]] = {}
-    cut: dict[int, list[tuple]] = {}   # sealed -> groups of the fills a hotfix cut off
-    cut_by: dict[int, str] = {}        # sealed -> id of the hotfix that cut off its first such fill
+    cut: dict[int, str] = {}           # sealed -> id of the hotfix that cut off its first cut-off fill
+    refilled: set[int] = set()         # touched crates filled since the latest hotfix touching them
     fills_ignored: Counter = Counter()
     for r, ev in events:
         if isinstance(ev, Fill):
             c = crates.get(ev.crate) or {}
             g = (c.get("tier"), c.get("quality"))
-            hid = stale(r, g)
+            hid = stale(r, ev.crate)
             if hid is not None:
                 fills_ignored[hid] += 1
-                cut.setdefault(ev.sealed, []).append(g)
-                cut_by.setdefault(ev.sealed, hid)
+                cut.setdefault(ev.sealed, hid)
                 continue
+            if ctx.since(f"Crates.{ev.crate}.favor") is not None:
+                refilled.add(ev.crate)
             if g not in learned.setdefault(ev.sealed, []):
                 learned[ev.sealed].append(g)
     turnins = []
-    turnins_ignored: Counter = Counter()
-    sealed_ignored: Counter = Counter()   # hotfix id -> fresh turn-ins whose sealed crate it cut off
+    sealed_ignored: Counter = Counter()   # hotfix id -> turn-ins of sealed crates seen only in cut-off fills
     for r, ev in events:
         if not isinstance(ev, TurnIn):
             continue
-        # its group: from the kept fills; a sealed item seen only in cut-off fills takes those groups
-        groups = learned.get(ev.sealed) or cut.get(ev.sealed, [])
-        hid = next((h for h in (stale(r, g) for g in groups) if h is not None), None)
-        if hid is not None:
-            turnins_ignored[hid] += 1
-            continue
         if ev.sealed not in learned and ev.sealed in cut:
-            # a fresh turn-in of a sealed crate whose only fills a hotfix cut off: it was filled, but cannot measure
-            sealed_ignored[cut_by[ev.sealed]] += 1
+            # a sealed crate whose only fills a hotfix cut off: it was filled, but its group is not known
+            sealed_ignored[cut[ev.sealed]] += 1
             continue
         turnins.append((r, ev))
-    evidence = (_ignored(fills_ignored, "fill") + _ignored(turnins_ignored, "turn-in")
+    evidence = (_ignored(fills_ignored, "fill")
                 + [f"{_plural(n, 'turn-in')} of sealed crates filled before hotfix {hid} ignored"
                    for hid, n in sorted(sealed_ignored.items())])
     findings = [f"sealed {ev.sealed} turned in for {ev.favor} Favor (t={r['t']})" for r, ev in turnins
@@ -700,9 +693,14 @@ def _crate_favor(ctx: Context) -> Verdict:
             bases[g] = base
             n = count[base]
             sealed = "/".join(str(s) for s in sorted({e.sealed for e in evs}))
-            edits += [Measured(f"Crates.{cid}.favor", base,
-                               f"measured in game {b}: {n} turn-ins of sealed {sealed} agree ({base} Favor)")
-                      for cid in group_crates]
+            for cid in group_crates:
+                hid = ctx.hotfixes.latest_id(f"Crates.{cid}.favor")
+                if hid is not None and cid not in refilled:
+                    # the hotfix changed what this crate gives: it measures only once filled again since then
+                    evidence.append(f"Crates.{cid}.favor not written: not filled since hotfix {hid}")
+                    continue
+                edits.append(Measured(f"Crates.{cid}.favor", base,
+                                      f"measured in game {b}: {n} turn-ins of sealed {sealed} agree ({base} Favor)"))
             statuses.append("pass")
             notes.append(f"{prefix}{base} Favor ({_plural(len(vals), 'turn-in')})")
         elif all(x in (m, 2 * m) for x in vals):
@@ -1029,6 +1027,21 @@ def _writ_rep(ctx: Context) -> Verdict:
                    evidence=_ignored(ignored, "writ") + _ignored(windows_ignored, "mixed window") + evidence)
 
 
+def _untitled_one_time(ctx: Context, r: dict, ev: QuestReward) -> str | None:
+    """The title of the one-time quest whose data rep and Favor an untitled quest turn-in gave, or None."""
+    for title, key in ONE_TIME.items():
+        rep, favor = current(ctx, f"Rewards.{key}.rep"), current(ctx, f"Rewards.{key}.favor")
+        if rep is None or favor is None or ctx.stale(r, f"Rewards.{key}.rep") or ev.favor != favor:
+            continue
+        if ev.diplomat_rank is not None:
+            base = _base_rep(ev.rep, ev.diplomat_rank)
+        else:
+            base = None if ev.diplomat else ev.rep
+        if base == rep:
+            return title
+    return None
+
+
 def _one_time(ctx: Context) -> Verdict:
     i, events = _events(ctx)
     b = ctx.build
@@ -1050,6 +1063,15 @@ def _one_time(ctx: Context) -> Verdict:
                 lines.append(_window_line(r, ev, i))
             continue
         key = ONE_TIME.get(ev.title or "")
+        guess = _untitled_one_time(ctx, r, ev) if key is None and ev.title is None else None
+        if guess is not None:
+            # an older helper recorded no title: the quest cannot be redone, so ask instead of ignoring it
+            statuses.append("unattributed")
+            notes.append(f"quest {ev.quest} (title not recorded) gave {ev.rep} rep, {ev.favor} Favor, as {guess} "
+                         f"should; if it was {guess}, check in game, then edit Data/Overrides.lua")
+            evidence.append(f"{r['t']}: quest {ev.quest} (title not recorded) gave {ev.rep} rep, {ev.favor} Favor: "
+                            f"the values of {guess}")
+            continue
         if key is None:
             evidence.append(f"{r['t']}: quest {ev.quest} {ev.title or '(title unknown)'} gave {ev.rep} rep, "
                             f"{ev.favor} Favor: not a one-time quest of this row")
@@ -1105,7 +1127,7 @@ def _one_time(ctx: Context) -> Verdict:
         if parts:
             notes.append(f"{head}: " + ", ".join(parts))
     if not statuses:
-        notes.insert(0, "neither quest turned in yet")
+        notes.insert(0, "no turn-in of either quest with its title recorded yet")
     return Verdict(combine(statuses) if statuses else "open", "; ".join(notes + lines), edits=edits,
                    evidence=_ignored(ignored, "quest turn-in") + evidence)
 

@@ -528,21 +528,22 @@ def test_pouch_openings_of_an_untouched_tier_are_kept(ingest_env):
     assert v.status == "pass" and pv(v) == {("Rewards.Expert.pouchCopper", 7509)} and v.evidence == []
 
 
-def test_crate_fills_and_turnins_before_a_hotfix_are_ignored(ingest_env):
+def test_crate_fills_before_a_hotfix_are_ignored(ingest_env):
     bugged = change({"248690": -1, "248765": 1}, t=900)        # before the fix: a lower-tier sealed crate
     apprentice = [change({"248682": -1, "248765": 1}, t=900),
                   change({"248765": -1}, t=910, favor=5, **R0), change({"248765": -1}, t=920, favor=5, **R0)]
     expert = [fill(t=1000), turnin(15, 1010, **R0), turnin(15, 1020, **R0)]
-    recs = [bugged, turnin(10, 950, **R0)] + apprentice + expert
+    recs = [bugged, turnin(15, 950, **R0)] + apprentice + expert
     assert judge("9.7", recs, ingest_env).status == "needs you"   # no hotfix: 248765 filled from two groups
     write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Crates.248690.favor"]))
     v = judge("9.7", recs, ingest_env)
     assert v.status == "pass", v.note
     assert pv(v) == {("Crates.248690.favor", 15), ("Crates.248682.favor", 5)}
-    assert v.evidence == ["1 fill before hotfix hf1 ignored", "1 turn-in before hotfix hf1 ignored"]
+    assert "3 turn-ins of sealed 248767 agree" in next(e.reason for e in v.edits if e.path == "Crates.248690.favor")
+    assert v.evidence == ["1 fill before hotfix hf1 ignored"]
 
 
-def test_turnins_after_a_hotfix_of_crates_filled_before_it_are_ignored(ingest_env):
+def test_turnins_of_crates_filled_only_before_a_hotfix_are_ignored(ingest_env):
     # a run in progress: the sealed crate was filled before the hotfix and turned in after it
     write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Crates.248690.favor"]))
     v = judge("9.7", [fill(t=900), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
@@ -551,6 +552,22 @@ def test_turnins_after_a_hotfix_of_crates_filled_before_it_are_ignored(ingest_en
     assert v.evidence == ["1 fill before hotfix hf1 ignored", "2 turn-ins of sealed crates filled before hotfix hf1 ignored"]
     v = judge("9.7", [fill(t=900), fill(t=1005), turnin(15, 1010, **R0), turnin(15, 1020, **R0)], ingest_env)
     assert v.status == "pass" and v.evidence == ["1 fill before hotfix hf1 ignored"]
+
+
+def test_a_hotfix_keeps_evidence_of_unaffected_crates_in_the_group(ingest_env):
+    crates = ingest_env.data / "Crates.lua"
+    text = crates.read_text(encoding="utf-8")
+    crates.write_text(text.replace("  [248697] =", '  [248691] = { favor = 15, level = 20, name = "Expert Ore", '
+                                   'quality = "common", tier = "Expert" },\n  [248697] ='),
+                      encoding="utf-8", newline="\n")
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 1000, [], ["Crates.248690.favor"]))
+    other = change({"248691": -1, "248767": 1}, t=900)        # an unaffected crate of the same group
+    recs = [other, turnin(15, 910, **R0), turnin(15, 920, **R0)]
+    v = judge("9.7", recs, ingest_env)
+    assert v.status == "pass" and pv(v) == {("Crates.248691.favor", 15)}
+    assert v.evidence == ["Crates.248690.favor not written: not filled since hotfix hf1"]
+    v = judge("9.7", recs + [fill(t=1000)], ingest_env)        # the touched crate filled again since the hotfix
+    assert pv(v) == {("Crates.248690.favor", 15), ("Crates.248691.favor", 15)} and v.evidence == []
 
 
 # -- 9a-e writ rep -------------------------------------------------------------------------------------------
@@ -719,3 +736,18 @@ def test_one_time_quest_merged_window_is_unattributed(ingest_env):
                  titles={"95001": "You're Hired!", "95002": "Special Deliveries"})
     v = judge("9a-f", [two], ingest_env)
     assert v.status == "unattributed" and v.edits == []
+
+
+def test_untitled_turn_in_with_one_time_values_is_unattributed(ingest_env):
+    rewards = ingest_env.data / "Rewards.lua"
+    text = rewards.read_text(encoding="utf-8")
+    rewards.write_text(text.replace("  firstCrate =", "  youreHired = { favor = 25, rep = 3000 },\n  firstCrate ="),
+                       encoding="utf-8", newline="\n")
+    v = judge("9a-f", [hired(3300, title=None, diplomat=True, talents={"1225485": 5})], ingest_env)
+    assert v.status == "unattributed" and v.edits == []
+    assert v.note == ("quest 95001 (title not recorded) gave 3300 rep, 25 Favor, as You're Hired! should; if it was "
+                      "You're Hired!, check in game, then edit Data/Overrides.lua")
+    v = judge("9a-f", [hired(3100, title=None)], ingest_env)   # other values: not this row's quest
+    assert v.status == "open" and v.note == "no turn-in of either quest with its title recorded yet"
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 3000, [], ["Rewards.youreHired.rep"]))
+    assert judge("9a-f", [hired(title=None)], ingest_env).status == "open"   # before the hotfix: not it

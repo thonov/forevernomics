@@ -22,6 +22,7 @@ from typing import Callable
 
 from . import sources
 from .adapters import wago
+from .compare import CAUGHT_UP
 from .model import GenError
 from .sources import Pin
 
@@ -107,7 +108,7 @@ def _changed_files(pins_doc: dict, pin: Pin, new: str, hashes: dict[str, str], *
         src.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
         result = bld.build(sources_file=src, cache=cache, data_dir=data_dir, hand_file=hand_file,
                            hotfix_file=hotfix_file)
-    notes = [w for w in result.warnings if w.startswith("hotfix ") and w.endswith("; remove the entry")]
+    notes = [w for w in result.warnings if w.startswith("hotfix ") and w.endswith("; " + CAUGHT_UP)]
     if result.problems:
         n = len(result.problems)
         shown = ", ".join(f"{p.kind} {p.path}" for p in result.problems[:3]) + (", ..." if n > 3 else "")

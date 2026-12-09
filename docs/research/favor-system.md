@@ -149,7 +149,7 @@
 ## 3. Craftsman's Writ data
 
 **System summary:**
-- **Items.** Each writ is a Rare item, "Craftsman's Writ: <Item>", that starts a **one-time** quest (daily before the 2026-12-08 hotfix). Deliver the writ's requested item to a specific customer NPC somewhere in the world. You do not need the profession yourself. [C]
+- **Items.** Each writ is a Rare item, "Craftsman's Writ: <Item>", that starts a quest. Deliver the writ's requested item to a specific customer NPC somewhere in the world. You do not need the profession yourself. [C] The quest is **one-time** since the 2026-12-08 hotfix (daily before it). [L] (Blizzard's notes; see the one-time rule)
   - https://www.wowhead.com/forever/item=264015/craftsmans-writ-free-action-potion
   - https://epiccarry.com/blogs/craftsmans-writ/
 - **Rewards.** A writ gives **reputation plus a Coin Pouch, with no Merchant's Favor**. [C]

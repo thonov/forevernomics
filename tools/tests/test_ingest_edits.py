@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from gendata import build as build_mod
 from gendata.build import build
 from gendata.ingest import edits as edits_mod
 from gendata.ingest.context import Context
@@ -474,3 +475,43 @@ def test_a_hotfix_on_another_path_keeps_the_entry_binding(ingest_env):
     ed = hot_editor(ingest_env)
     conflicts, _ = ed.apply("9.11", [Measured(path, 18000, "all 18000")])
     assert len(conflicts) == 1
+
+
+def rebuild(env):
+    res = build(sources_file=env.sources, cache=env.cache, data_dir=env.data, hand_file=env.hand,
+                verify_hashes=False, hotfix_file=env.hotfixes)
+    assert res.problems == [], [p.text for p in res.problems]
+    build_mod.write_files(res, env.data)
+    return res
+
+
+def test_a_hotfix_value_confirmed_in_game_is_labelled_C(ingest_env):
+    path = "Rewards.Expert.rep"
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [(path, 225)], []))
+    rebuild(ingest_env)
+    ctx = Context.load([], ingest_env.data, ingest_env.hand, hotfix_file=ingest_env.hotfixes)
+    assert current(ctx, path) == 225 and ctx.label(path) == "L"
+    assert 'rep = "L"' in (ingest_env.data / "Rewards.lua").read_text(encoding="utf-8").split("Expert = ")[1].split("\n")[0]
+    ed = hot_editor(ingest_env)
+    assert ed.apply("9a-e", [Measured(path, 225, "measured")]) == ([], False)
+    assert ed.finish() == ["Data/Overrides.lua"] and ed.conflicts == []
+    o = load_overrides(ingest_env.data / "Overrides.lua")[path]
+    assert (o.value, o.confidence, o.seen) == (225, "C", {"hotfix": "225", "waylay": "125"})
+    assert ledger(ingest_env)[path]["hotfix"] == "hf1"
+    rebuild(ingest_env)
+    expert = (ingest_env.data / "Rewards.lua").read_text(encoding="utf-8").split("Expert = ")[1].split("\n")[0]
+    assert "rep = 225" in expert and 'rep = "' not in expert
+    ed = hot_editor(ingest_env)                  # confirmed: a second run changes nothing
+    assert ed.apply("9a-e", [Measured(path, 225, "measured")]) == ([], False)
+    assert ed.finish() == []
+
+
+def test_a_hotfix_value_measured_at_L_gets_an_override_too(ingest_env):
+    path = "Rewards.Expert.pouchCopper"
+    write_hotfixes(ingest_env.hotfixes, ("hf1", 2000, [(path, 18000)], []))
+    ctx = Context.load([], ingest_env.data, ingest_env.hand, hotfix_file=ingest_env.hotfixes)
+    assert ctx.label(path) == "L"            # write_hotfixes labels every set value L
+    ed = hot_editor(ingest_env)
+    assert ed.apply("9.11", [Measured(path, 18000, "mean", "C")])[0] == []
+    ed.finish()
+    assert load_overrides(ingest_env.data / "Overrides.lua")[path].seen["hotfix"] == "18000"

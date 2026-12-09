@@ -361,7 +361,7 @@ def test_hotfix_was_guard_source_caught_up_warns():
     log = hotlog(("Rewards.Journeyman.rep", 175, "L", "75"))
     res = resolve("Rewards", rewards_sources(175), {}, hotfixes=log)
     assert res.problems == []
-    assert res.warnings == ["hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry"]
+    assert res.warnings == ["hotfix hf1 Rewards.Journeyman.rep: value now in waylay; move the path from set to affects"]
     assert res.records["Journeyman"]["rep"] == 175
 
 

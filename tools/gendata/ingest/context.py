@@ -91,7 +91,16 @@ class Context:
         Untouched paths keep every record, timed or not."""
         return self.since(path) is not None and not self.fresh(rec, path)
 
+    def hotfix_set(self, path: str) -> str | None:
+        """The label of the hotfix value the build applies at `path`, or None when no hotfix sets it."""
+        s = self.hotfixes.values(path.split(".", 1)[0]).get(path)
+        return s.confidence if s is not None else None
+
     def label(self, path: str) -> str:
+        """The label the build gives `path`: an override's, else a hotfix value's, else the hand patterns'."""
         if path in self.overrides:
             return self.overrides[path].confidence
+        hot = self.hotfix_set(path)
+        if hot is not None:
+            return hot
         return confidence_for(path, self.hand["confidence"]["data"])

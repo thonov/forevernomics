@@ -548,7 +548,7 @@ def test_hotfix_caught_up_upstream_warns(tmp_path, monkeypatch):
     hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(("Rewards.Journeyman.rep", 175, "L", "75")))
     result, _ = fixture_build(tmp_path, hotfix_file=hf)
     assert result.problems == []
-    assert "hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry" in result.warnings
+    assert "hotfix hf1 Rewards.Journeyman.rep: value now in waylay; move the path from set to affects" in result.warnings
 
 
 def test_override_on_hotfixed_path_stops_the_build(tmp_path):

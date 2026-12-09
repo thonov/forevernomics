@@ -619,7 +619,11 @@ def test_version_equivalent_client_passes(ingest_env):
 def test_version_tables_must_be_the_data_build(ingest_env):
     v = judge("2", [record("slash", {"args": "version", "ok": True, "lines": [version_line(EQ, B)]})], ingest_env)
     assert v.status == "needs you"
-    assert v.note == f"client {B}, data tables {EQ}: rebuild the data for the client build"
+    assert v.note == (f"client {B}, data tables {EQ}: the addon has older data loaded; /reload so it loads the data "
+                      f"for {B}, then press Run again")
+    v = judge("2", [record("slash", {"args": "version", "ok": True, "lines": [version_line(EQ, "1.60.1.1")]})],
+              ingest_env)
+    assert v.note == f"client 1.60.1.1, data tables {EQ}: rebuild the data for the client build"
 
 
 def test_load_treats_an_equivalent_session_as_ours(ingest_env):

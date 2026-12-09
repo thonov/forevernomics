@@ -12,6 +12,8 @@ if TYPE_CHECKING:
     from .hotfixes import HotfixLog
 
 IGNORED_FIELDS = frozenset({"name"})
+# The advice once a source shows a hotfix value: the entry stays, so its cut-off and the ledger ids under it hold.
+CAUGHT_UP = "move the path from set to affects"
 
 
 @dataclass(frozen=True)
@@ -159,7 +161,7 @@ def resolve(
                 held.add(path)
                 continue
             for n in [n for n in order if now.get(n) == vtext]:
-                out.warnings.append("hotfix %s %s: value now in %s; remove the entry" % (entry.id, path, n))
+                out.warnings.append("hotfix %s %s: value now in %s; %s" % (entry.id, path, n, CAUGHT_UP))
         if key is None:
             key = int(kpart) if kpart.isdigit() else kpart
             keys.append(key)

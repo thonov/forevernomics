@@ -322,7 +322,11 @@ class Editor:
 
     def _stage_measured(self, row_id: str, key: str, e: Measured, value: Any, cur: Any,
                         target: tuple[str, tuple[str, ...]] | None) -> None:
-        if target is not None:
+        if e.path not in self.ctx.overrides and self.ctx.hotfix_set(e.path) is not None:
+            # the build applies the hotfix value and label over hand data: only an override beats them. Its `seen`
+            # comes from the build's REVIEW and includes hotfix=<value>, so it holds until the hotfix changes.
+            self._overrides.append(_Override(row_id, key, e.path, value, e.confidence, e.reason, None))
+        elif target is not None:
             if cur != value:
                 self._stage_hand(("set", target[0], target[1], value))
             self._stage_hand(("conf", e.path, e.confidence))

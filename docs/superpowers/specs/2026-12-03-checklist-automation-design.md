@@ -217,7 +217,7 @@ evidence.
 | 9a-c first crate | nothing: the developer's only character has already turned in a crate | — | not built; the row is `not yet` and carried over (the first-crate bonus comes as Shipping Label 280179 and needs a fresh character) |
 | 9a-d names | press Read | `read` | names of currency 3402 and the character's own faction |
 | 9a-e writ rep (added 2026-12-09) | turn in writs, one at a time | change recorder | rep per tier, Diplomat worked back (rank unread: unattributed) → `Rewards.<tier>.rep`; turn-ins before the latest hotfix touching it are ignored |
-| 9a-f one-time quests (added 2026-12-09) | turn in "You're Hired!" and "Special Deliveries" | change recorder (quest titles) | rep (Diplomat worked back) and Favor → `Rewards.youreHired.*` / `Rewards.specialDeliveries.*`, and the quest ID; not part of the sign-off |
+| 9a-f one-time quests (added 2026-12-09) | turn in "You're Hired!" and "Special Deliveries" | change recorder (quest titles) | rep (Diplomat worked back) and Favor → `Rewards.youreHired.*` / `Rewards.specialDeliveries.*`; the quest ID is reported in the row's note and evidence, and written to data only once a layer (for example a hotfix `set` of `Rewards.<key>.quest`) provides that field; not part of the sign-off |
 | 10 sign-off | nothing | — | fills Findings and Carried-over; the developer reviews the diff |
 
 ### 5.6 Checklist document

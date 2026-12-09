@@ -75,7 +75,7 @@ Plus: adjust everything for the 2026-12-08 hotfix (first log entry, re-pin to 71
 Generator, inside `resolve`, after merging sources and before applying overrides:
 
 - A hotfixed path takes the hotfix value and its confidence label, and is never reported as a source mismatch. The observation map gains `hotfix = <value text>`, so an existing override on that path goes to REVIEW: a person (or ingest, re-measuring) must reconcile it.
-- Upstream guard: when `was` is given and an upstream source shows the hotfix value, the build warns "hotfix value now in <source>; remove the entry". When a source shows neither `was` nor the hotfix value, the build fails with a HOTFIX problem.
+- Upstream guard: when `was` is given and an upstream source shows the hotfix value, the build warns "hotfix value now in <source>; move the path from set to affects" (amended 2026-12-09: removing the entry would drop its cut-off and void ledger entries stored with its id, re-admitting pre-hotfix evidence; as an `affects` path it keeps both). When a source shows neither `was` nor the hotfix value, the build fails with a HOTFIX problem.
 - The hotfix file is part of the stamp, Meta `sources`, and `verify`.
 
 Writ rep per writ is derived from the tier: `Writs[*].rep = Rewards[tier].rep`. Adapters no longer provide `Writs.rep`. Waylay checks its per-writ rep equals its tier table. Warlune's rep-to-tier mapping also accepts the new values.
@@ -90,7 +90,7 @@ Writ rep per writ is derived from the tier: `Writs[*].rep = Rewards[tier].rep`. 
 - Judges filter per path, not per row, since one window can feed several values:
   - 9.11: pouch openings by `Rewards.<tier>.pouchCopper` (the pouch-to-tier map keeps all writ events: pouch IDs did not change).
   - New writ-rep row: writ turn-ins by `Rewards.<tier>.rep`.
-  - 9.7: fills and turn-ins of crates whose `Crates.<id>.favor` is touched.
+  - 9.7: fills of crates whose `Crates.<id>.favor` is touched (they may have given another sealed crate). Turn-ins are kept: a sealed crate gives its own Favor, and its group comes from the kept fills; a turn-in of a sealed crate seen only in cut-off fills is ignored. A touched crate's Favor is written only once it has been filled since the hotfix; other crates of its group are written from the group's turn-ins as before. (Amended 2026-12-09: the first implementation cut whole groups, losing evidence of unaffected crates.)
   - New one-time quest row: by the quest's Rewards paths.
 - Rows say how many records they ignored and why, in evidence.
 - Ledger: an entry in `applied.json` for a touched path written before the latest hotfix (entries record the hotfix id they were written under; entries without it count as written before any hotfix) no longer blocks a new measurement.

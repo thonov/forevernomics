@@ -337,7 +337,7 @@ def test_hotfix_entries_the_new_build_matches_are_named(env, monkeypatch):
                             sleep=env.sleep, clock=env.clock)
     assert report.code == 4
     assert report.lines[0].startswith(f"wago: new build {new} (pinned {PIN}): ")
-    assert report.lines[0].endswith("; hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry")
+    assert report.lines[0].endswith("; hotfix hf1 Rewards.Journeyman.rep: value now in waylay; move the path from set to affects")
 
 
 def test_bad_builds_json_fails_the_check(env):

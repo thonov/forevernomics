@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..model import SourceData
+from ..model import GenError, SourceData
 from .common import Where
 
 NAME = "waylay"
@@ -24,7 +24,8 @@ TIERS = ("Journeyman", "Expert", "Artisan")
 
 PROVIDES = {
     "Crates": frozenset({"name", "tier", "level", "quality", "favor", "options"}),
-    "Writs": frozenset({"name", "quest", "tier", "rep", "item", "qty"}),
+    # Writs.rep is not provided: the build takes it from Rewards[tier].rep; load() checks they agree here.
+    "Writs": frozenset({"name", "quest", "tier", "item", "qty"}),
     "Rewards": frozenset({"rep", "pouchCopper", "item", "favor", "minStanding",
                           "allianceFaction", "hordeFaction"}),
 }
@@ -102,4 +103,11 @@ def _rewards(root: Path) -> dict:
 
 def load(root: Path) -> SourceData:
     tables = {"Crates": _crates(root), "Writs": _writs(root), "Rewards": _rewards(root)}
+    for wid, w in tables["Writs"].items():
+        where = f"{NAME} {WRITS}: writ {wid}"
+        if w["tier"] not in TIERS:
+            raise GenError(f"{where}: unknown tier {w['tier']}")
+        want = tables["Rewards"][w["tier"]]["rep"]
+        if w["rep"] != want:
+            raise GenError(f"{where}: rep {w['rep']} differs from writRepByTier.{w['tier']} {want}")
     return SourceData(NAME, tables, dict(PROVIDES), partial=frozenset({"Rewards"}))

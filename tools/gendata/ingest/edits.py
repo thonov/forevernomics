@@ -422,7 +422,8 @@ class Editor:
         for _ in range(MAX_PASSES if pending else 0):
             last = build_mod.build(
                 sources_file=self.paths.sources, cache=self.paths.cache, data_dir=self.paths.data,
-                hand_file=self.paths.hand, verify_hashes=self.paths.verify_hashes, overrides_text=candidate())
+                hand_file=self.paths.hand, verify_hashes=self.paths.verify_hashes, overrides_text=candidate(),
+                hotfix_file=self.paths.hotfixes)
             by_path: dict[str, Any] = {}
             for p in last.problems:
                 by_path.setdefault(p.path, p)

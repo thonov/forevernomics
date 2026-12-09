@@ -23,7 +23,8 @@ FIX_DATA = REPO / "tests" / "fixtures" / "data"
 REGEN = (
     r"py tools\gen_data.py build --sources tools\tests\fixtures\sources.json "
     r"--cache tools\tests\fixtures\cache --data tests\fixtures\data "
-    r"--hand tools\tests\fixtures\hand_data.json --no-verify-hashes"
+    r"--hand tools\tests\fixtures\hand_data.json --hotfixes tools\tests\fixtures\hotfixes.json "
+    r"--no-verify-hashes"
 )
 
 
@@ -44,7 +45,7 @@ def fixture_build(tmp_path, overrides_text=None, **kw):
     else:
         (tmp_path / "Overrides.lua").write_text(overrides_text, encoding="utf-8", newline="\n")
     args = dict(sources_file=FIX / "sources.json", cache=FIX / "cache", data_dir=tmp_path,
-                hand_file=FIX / "hand_data.json", verify_hashes=False)
+                hand_file=FIX / "hand_data.json", hotfix_file=FIX / "hotfixes.json", verify_hashes=False)
     args.update({"recipe_source": "none", **kw})
     result = build(**args)
     return result, parse_all(result.files)
@@ -233,10 +234,10 @@ def test_stamp_is_encoding_stable(tmp_path):
 def test_verify_ok_then_stale(tmp_path):
     result, _ = fixture_build(tmp_path)
     write_files(result, tmp_path)
-    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json") == []
+    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json") == []
     with (tmp_path / "Overrides.lua").open("a", encoding="utf-8", newline="\n") as f:
         f.write("-- a comment\n")
-    errors = verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json")
+    errors = verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json")
     assert len(errors) == 1
     assert errors[0].startswith("stale data: Data/Meta.lua stamp")
 
@@ -248,7 +249,7 @@ def test_verify_reports_missing_and_mismatched_files(tmp_path):
     crates = tmp_path / "Crates.lua"
     crates.write_text(crates.read_text(encoding="utf-8").replace("-- Stamp: ", "-- Stamp: 0"),
                       encoding="utf-8", newline="\n")
-    errors = verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json")
+    errors = verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json")
     assert "missing generated file: Data/Fees.lua" in errors
     assert any(e.startswith("stamp mismatch: Data/Crates.lua has 0") for e in errors)
 
@@ -269,7 +270,7 @@ def test_verify_reports_an_edited_generated_file(tmp_path):
     text = fees.read_text(encoding="utf-8")
     assert "cut = 0.15" in text
     fees.write_text(text.replace("cut = 0.15", "cut = 0.99", 1), encoding="utf-8", newline="\n")
-    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json") == [
+    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json") == [
         "edited generated file: Data/Fees.lua; put the change in Data/Overrides.lua or "
         "tools/hand_data.json and rerun gen_data.py build"]
 
@@ -281,7 +282,7 @@ def test_cli_verify_reports_an_edited_generated_file(tmp_path, capsys):
     crates.write_text(crates.read_text(encoding="utf-8").replace("favor = 15", "favor = 16", 1),
                       encoding="utf-8", newline="\n")
     assert cli.main(["verify", "--sources", str(FIX / "sources.json"), "--data", str(tmp_path),
-                     "--hand", str(FIX / "hand_data.json")]) == 1
+                     "--hand", str(FIX / "hand_data.json"), "--hotfixes", str(FIX / "hotfixes.json")]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "edited generated file: Data/Crates.lua; put the change in Data/Overrides.lua or "
         "tools/hand_data.json and rerun gen_data.py build"]
@@ -295,7 +296,7 @@ def test_verify_reports_missing_meta_next_to_other_generated_files(tmp_path):
     data.mkdir()
     (data / "Overrides.lua").write_text(TEMPLATE, encoding="utf-8", newline="\n")
     (data / "Crates.lua").write_text(result.files["Crates"], encoding="utf-8", newline="\n")
-    errors = verify(data, FIX / "sources.json", FIX / "hand_data.json")
+    errors = verify(data, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json")
     assert errors[0] == "missing generated file: Data/Meta.lua"
     assert errors == ["missing generated file: Data/%s.lua" % n for n in GENERATED if n != "Crates"]
 
@@ -312,7 +313,7 @@ def test_write_files_leaves_overrides_and_no_part_files(tmp_path):
 
 def test_verify_without_generated_data(tmp_path):
     (tmp_path / "Overrides.lua").write_text(TEMPLATE, encoding="utf-8", newline="\n")
-    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json") == []
+    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json") == []
 
 
 def test_verify_accepts_crlf_checkout(tmp_path):
@@ -320,7 +321,7 @@ def test_verify_accepts_crlf_checkout(tmp_path):
     write_files(result, tmp_path)
     for p in tmp_path.glob("*.lua"):
         p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
-    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json") == []
+    assert verify(tmp_path, FIX / "sources.json", FIX / "hand_data.json", FIX / "hotfixes.json") == []
 
 
 @pytest.mark.parametrize("name", ["wowhead", "x"])
@@ -447,3 +448,136 @@ def test_fixture_data_is_current(eol, tmp_path):
         (copies / (name + ".lua")).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
         assert b"\r\n" in (copies / (name + ".lua")).read_bytes()
     assert_fixture_current(copies, work)
+
+
+# --- hotfix log ---
+
+def hotfix_doc(*sets, affects=()):
+    return {"hotfixes": [{
+        "id": "hf1", "at": "2026-12-09T01:09:00Z", "source": "notes url", "notes": "",
+        "set": [dict(zip(("path", "value", "confidence", "was"), s)) for s in sets],
+        "affects": list(affects)}]}
+
+
+def write_hotfixes(path, doc):
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def test_stamp_with_no_hotfix_text_is_unchanged():
+    doc, _ = load_pins(FIX / "sources.json")
+    hand_text = (FIX / "hand_data.json").read_text(encoding="utf-8")
+    ov = (FIX_DATA / "Overrides.lua").read_text(encoding="utf-8")
+    plain = compute_stamp(doc, hand_text, ov, "none")
+    assert compute_stamp(doc, hand_text, ov, "none", hotfix_text="") == plain
+    with_log = compute_stamp(doc, hand_text, ov, "none", hotfix_text='{"hotfixes": []}\n')
+    assert with_log != plain
+    assert compute_stamp(doc, hand_text, ov, "none", hotfix_text='{"hotfixes": []}\r\n') == with_log
+
+
+def test_absent_hotfix_file_keeps_the_stamp(tmp_path):
+    a, da = fixture_build(tmp_path, hotfix_file=None)
+    b, db = fixture_build(tmp_path, hotfix_file=tmp_path / "no-such-hotfixes.json")
+    c, dc = fixture_build(tmp_path)
+    assert a.stamp == b.stamp != c.stamp
+    assert "hotfixes" not in da["Meta"]["sources"] and "hotfixes" not in db["Meta"]["sources"]
+    text = (FIX / "hotfixes.json").read_text(encoding="utf-8")
+    assert dc["Meta"]["sources"]["hotfixes"] == hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def test_verify_reports_stale_data_when_hotfixes_change(tmp_path):
+    hf = shutil.copy(FIX / "hotfixes.json", tmp_path / "hotfixes.json")
+    data = tmp_path / "data"
+    data.mkdir()
+    result, _ = fixture_build(data, hotfix_file=hf)
+    write_files(result, data)
+    assert verify(data, FIX / "sources.json", FIX / "hand_data.json", hf) == []
+    write_hotfixes(hf, hotfix_doc(("Rewards.Expert.minLevel", 20, "L")))
+    errors = verify(data, FIX / "sources.json", FIX / "hand_data.json", hf)
+    assert len(errors) == 1
+    assert errors[0].startswith("stale data: Data/Meta.lua stamp")
+    assert "hotfixes" in errors[0]
+    (tmp_path / "hotfixes.json").unlink()
+    assert len(verify(data, FIX / "sources.json", FIX / "hand_data.json", hf)) == 1
+
+
+def test_writ_rep_is_the_tier_rep(tmp_path):
+    _, d = fixture_build(tmp_path)
+    assert d["Writs"]
+    for wid, w in d["Writs"].items():
+        assert w["rep"] == d["Rewards"][w["tier"]]["rep"], wid
+        assert "rep" not in w.get("conf", {})
+
+
+def test_hotfix_on_tier_rep_sets_every_writ_of_the_tier(tmp_path):
+    hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(
+        ("Rewards.Journeyman.rep", 175, "L", "75"), ("Rewards.Expert.minLevel", 20, "L"),
+        ("Rewards.youreHired.favor", 25, "L")))
+    result, d = fixture_build(tmp_path, hotfix_file=hf)
+    assert result.problems == []
+    assert d["Rewards"]["Journeyman"]["rep"] == 175
+    assert d["Rewards"]["Journeyman"]["conf"]["rep"] == "L"
+    assert d["Rewards"]["Expert"]["minLevel"] == 20
+    assert d["Rewards"]["youreHired"] == {"conf": {"favor": "L"}, "favor": 25}
+    jw = [w for w in d["Writs"].values() if w["tier"] == "Journeyman"]
+    assert jw and all(w["rep"] == 175 and w["conf"]["rep"] == "L" for w in jw)
+    assert all(w["rep"] == 125 and "rep" not in w.get("conf", {})
+               for w in d["Writs"].values() if w["tier"] == "Expert")
+
+
+def test_hotfix_problem_fails_the_build(tmp_path):
+    hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(("Rewards.Journeyman.rep", 175, "L", "70")))
+    result, d = fixture_build(tmp_path, hotfix_file=hf)
+    assert [p.text for p in result.problems] == [
+        "HOTFIX Rewards.Journeyman.rep: hotfix hf1 expects was=70 or 175 but sources show waylay=75"]
+    assert result.files == {}
+
+
+def test_hotfix_caught_up_upstream_warns(tmp_path, monkeypatch):
+    from gendata import build as build_mod
+    from gendata.adapters import waylay
+
+    real = waylay.load
+
+    def caught_up(root):
+        data = real(root)
+        data.tables["Rewards"]["Journeyman"]["rep"] = 175
+        return data
+
+    monkeypatch.setattr(build_mod.waylay, "load", caught_up)
+    hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(("Rewards.Journeyman.rep", 175, "L", "75")))
+    result, _ = fixture_build(tmp_path, hotfix_file=hf)
+    assert result.problems == []
+    assert "hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry" in result.warnings
+
+
+def test_override_on_hotfixed_path_stops_the_build(tmp_path):
+    hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(("Crates.248690.favor", 30, "U", None)))
+    result, _ = fixture_build(tmp_path, hotfix_file=hf)
+    assert [p.kind for p in result.problems] == ["REVIEW"]
+    assert result.problems[0].path == "Crates.248690.favor"
+
+
+def test_hotfix_for_a_table_not_resolved_warns(tmp_path):
+    hf = write_hotfixes(tmp_path / "hotfixes.json", hotfix_doc(("Vendor.3372.price", 41, "L", None)))
+    result, _ = fixture_build(tmp_path, hotfix_file=hf)
+    assert result.problems == []
+    assert "hotfix hf1 not used in recipe source none: Vendor.3372.price" in result.warnings
+
+
+def test_cli_build_and_verify_take_hotfixes(tmp_path, capsys):
+    shutil.copy(FIX_DATA / "Overrides.lua", tmp_path / "Overrides.lua")
+    hf = write_hotfixes(tmp_path / "hf.json", hotfix_doc(("Rewards.Expert.minLevel", 20, "L")))
+    common = ["--sources", str(FIX / "sources.json"), "--data", str(tmp_path),
+              "--hand", str(FIX / "hand_data.json"), "--hotfixes", str(hf)]
+    assert cli.main(["build", "--cache", str(FIX / "cache"), "--recipes", "none",
+                     "--no-verify-hashes"] + common) == 0
+    assert "minLevel = 20" in (tmp_path / "Rewards.lua").read_text(encoding="utf-8")
+    assert cli.main(["verify"] + common) == 0
+    capsys.readouterr()
+    assert cli.main(["verify"] + common[:-2]) == 1
+    assert "stale data" in capsys.readouterr().out
+
+
+def test_default_hotfixes_path():
+    assert cli.default_paths()["hotfixes"] == REPO / "tools" / "hotfixes.json"

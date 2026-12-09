@@ -64,7 +64,7 @@ def test_warlune_source_shape():
     assert data.partial == frozenset()
     assert data.provides == {
         "Crates": frozenset({"name", "tier", "level", "favor", "options"}),
-        "Writs": frozenset({"name", "quest", "tier", "rep", "item", "qty"}),
+        "Writs": frozenset({"name", "quest", "tier", "item", "qty"}),
     }
     assert sorted(data.tables["Crates"]) == [248682, 248690, 248697]
     assert sorted(data.tables["Writs"]) == [264011, 264037, 264089]
@@ -78,6 +78,16 @@ def test_warlune_unknown_rep_is_rejected(tmp_path):
     with pytest.raises(GenError) as e:
         warlune.load_catalog(root)
     assert str(e.value) == "warlune data/catalog.json: writ 264037: unknown rep 80"
+
+
+@pytest.mark.parametrize("rep, tier", [(75, "Journeyman"), (175, "Journeyman"), (225, "Expert"),
+                                       (300, "Artisan"), (200, "Artisan")])
+def test_warlune_accepts_old_and_hotfixed_writ_rep(tmp_path, rep, tier):
+    def edit(doc):
+        _record(doc["writs"], "id", 264037)["rep"] = rep
+
+    root = _edited(tmp_path, "warlune", "data/catalog.json", edit)
+    assert warlune.load_catalog(root).tables["Writs"][264037]["tier"] == tier
 
 
 def test_warlune_missing_field_is_named(tmp_path):
@@ -120,6 +130,27 @@ def test_waylay_writ_with_two_requirements_is_rejected(tmp_path):
     assert str(e.value) == "waylay data/writs.json: writ 264037: expected 1 required item, found 2"
 
 
+def test_waylay_writ_rep_must_match_its_tier(tmp_path):
+    def edit(doc):
+        _record(doc["writs"], "itemId", 264089)["rep"] = 225
+
+    root = _edited(tmp_path, "waylay", "data/writs.json", edit)
+    with pytest.raises(GenError) as e:
+        waylay.load(root)
+    assert str(e.value) == ("waylay data/writs.json: writ 264089: rep 225 differs from "
+                            "writRepByTier.Expert 125")
+
+
+def test_waylay_writ_tier_must_be_known(tmp_path):
+    def edit(doc):
+        _record(doc["writs"], "itemId", 264089)["tier"] = "Master"
+
+    root = _edited(tmp_path, "waylay", "data/writs.json", edit)
+    with pytest.raises(GenError) as e:
+        waylay.load(root)
+    assert str(e.value) == "waylay data/writs.json: writ 264089: unknown tier Master"
+
+
 def test_waylay_rewards():
     data = waylay.load(_root("waylay"))
     rewards = data.tables["Rewards"]
@@ -137,7 +168,7 @@ def test_waylay_source_shape():
     assert data.partial == frozenset({"Rewards"})
     assert data.provides == {
         "Crates": frozenset({"name", "tier", "level", "quality", "favor", "options"}),
-        "Writs": frozenset({"name", "quest", "tier", "rep", "item", "qty"}),
+        "Writs": frozenset({"name", "quest", "tier", "item", "qty"}),
         "Rewards": frozenset({"rep", "pouchCopper", "item", "favor", "minStanding",
                               "allianceFaction", "hordeFaction"}),
     }

@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from .luaemit import lua_inline
 from .model import GenError, Key, SourceData, make_path
 from .overrides import Override
+
+if TYPE_CHECKING:
+    from .hotfixes import HotfixLog
 
 IGNORED_FIELDS = frozenset({"name"})
 
 
 @dataclass(frozen=True)
 class Problem:
-    kind: Literal["MISMATCH", "REVIEW", "UNKNOWN"]
+    kind: Literal["MISMATCH", "REVIEW", "UNKNOWN", "HOTFIX"]
     path: str
     text: str
     seen: dict[str, str]
@@ -47,7 +50,15 @@ def resolve(
     sources: list[SourceData],
     overrides: dict[str, Override],
     conf_for: Callable[[str], str] = lambda p: "C",
+    hotfixes: HotfixLog | None = None,
 ) -> Resolved:
+    """Merge `sources` for `table`, then apply the hotfix log, then `overrides`.
+
+    A hotfixed path takes the hotfix value and label and is never a MISMATCH; its observation map gains
+    `hotfix = <value text>`, so an override on it goes to REVIEW until its `seen` includes that.
+    A hotfix may add fields, and records in a table no source covers. With `was` given, a source showing
+    the hotfix value gives a warning and a source showing neither `was` nor the value a HOTFIX problem.
+    """
     out = Resolved()
     order = [s.name for s in sources]
     covering = [s for s in sources if table in s.provides and table not in s.partial]
@@ -122,6 +133,50 @@ def resolve(
             if value is not None:
                 merged[key][f] = value
 
+    # 1b. Hotfixes: privileged values on top of the sources, below the overrides.
+    hotfixed: dict[str, str] = {}   # path -> label of the applied hotfix value
+    held: set[str] = set()           # paths with a HOTFIX problem (reported once, not as a MISMATCH too)
+    for path, (entry, hset) in sorted((hotfixes.setting(table) if hotfixes else {}).items()):
+        _t, kpart, f = path.split(".")
+        vtext = _text(hset.value)
+        key = next((k for k in keys if str(k) == kpart), None)
+        if key is None and covering:
+            out.problems.append(Problem(
+                "HOTFIX", path,
+                "HOTFIX %s: hotfix %s sets a field of record %s, which %s do not have"
+                % (path, entry.id, make_path(table, kpart), ", ".join(s.name for s in covering)),
+                {}, hset.value))
+            continue
+        now = obs.get(path, {})
+        if hset.was is not None:
+            odd = {n: t for n, t in now.items() if t not in (hset.was, vtext)}
+            if odd:
+                out.problems.append(Problem(
+                    "HOTFIX", path,
+                    "HOTFIX %s: hotfix %s expects was=%s or %s but sources show %s"
+                    % (path, entry.id, hset.was, vtext, _pairs(odd, order)),
+                    dict(now), hset.value))
+                held.add(path)
+                continue
+            for n in [n for n in order if now.get(n) == vtext]:
+                out.warnings.append("hotfix %s %s: value now in %s; remove the entry" % (entry.id, path, n))
+        if key is None:
+            key = int(kpart) if kpart.isdigit() else kpart
+            keys.append(key)
+            rpath = make_path(table, key)
+            obs[rpath] = {"hotfix": "present"}
+            first[rpath] = True
+            keep[key] = True
+            merged[key] = {}
+            fields_of[key] = []
+        if f not in fields_of[key]:
+            fields_of[key] = sorted(fields_of[key] + [f])
+            first[path] = hset.value
+        obs[path] = {**now, "hotfix": vtext}
+        merged[key][f] = hset.value
+        hotfixed[path] = hset.confidence
+    keys.sort(key=_key_order)
+
     # 2. Overrides.
     settled: set[str] = set()
     prefix = table + "."
@@ -156,7 +211,7 @@ def resolve(
 
     # 3. Unresolved mismatches (only for records that survive).
     for key, path in mismatches:
-        if path in settled or not keep[key]:
+        if path in settled or path in hotfixed or path in held or not keep[key]:
             continue
         text = "MISMATCH %s %s" % (path, _pairs(obs[path], order))
         out.problems.append(Problem("MISMATCH", path, text, dict(obs[path]), first[path]))
@@ -170,7 +225,7 @@ def resolve(
             fpath = make_path(table, key, f)
             if fpath in overrides:
                 continue
-            label = conf_for(fpath)
+            label = hotfixed[fpath] if fpath in hotfixed else conf_for(fpath)
             if label != "C":
                 out.conf[fpath] = label
     return out

@@ -16,6 +16,7 @@ def ingest_env(tmp_path):
     shutil.copytree(REPO / "tests" / "fixtures" / "data", tmp_path / "Data")
     shutil.copyfile(FIX / "hand_data.json", tmp_path / "hand_data.json")
     shutil.copyfile(FIX / "sources.json", tmp_path / "sources.json")
+    shutil.copyfile(FIX / "hotfixes.json", tmp_path / "hotfixes.json")
     shutil.copytree(FIX / "cache", tmp_path / "cache")
     (tmp_path / "m1.md").write_bytes((REPO / "docs" / "checklists" / "m1.md").read_bytes())
     return IngestPaths(
@@ -28,4 +29,5 @@ def ingest_env(tmp_path):
         checklist_md=tmp_path / "m1.md",
         checklist_lua=tmp_path / "Checklist.lua",
         verify_hashes=False,
+        hotfixes=tmp_path / "hotfixes.json",
     )

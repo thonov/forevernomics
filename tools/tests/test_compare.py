@@ -268,3 +268,150 @@ def test_report_sorted_by_path():
     a = Problem("MISMATCH", "Crates.2.level", "MISMATCH Crates.2.level a=1 b=2", {}, 1)
     b = Problem("MISMATCH", "Crates.1.level", "MISMATCH Crates.1.level a=1 b=2", {}, 1)
     assert report([a, b]) == "MISMATCH Crates.1.level a=1 b=2\nMISMATCH Crates.2.level a=1 b=2"
+
+
+# --- hotfix layer ---
+
+def hotlog(*sets, id_="hf1", at=100, affects=()):
+    from gendata.hotfixes import Hotfix, HotfixLog, HotfixSet
+
+    return HotfixLog((Hotfix(id_, at, "notes url", "", tuple(HotfixSet(*s) for s in sets),
+                             tuple(affects)),), "text")
+
+
+def rewards_sources(rep=75):
+    waylay = SourceData(
+        "waylay",
+        {"Rewards": {"Journeyman": {"rep": rep, "pouchCopper": 3486}}},
+        {"Rewards": frozenset({"rep", "pouchCopper"})},
+        frozenset({"Rewards"}),
+    )
+    hand = SourceData(
+        "hand",
+        {"Rewards": {"Journeyman": {"pouchItem": 1}}},
+        {"Rewards": frozenset({"pouchItem"})},
+        frozenset({"Rewards"}),
+    )
+    return [waylay, hand]
+
+
+def test_hotfix_value_wins_over_agreeing_sources():
+    log = hotlog(("Crates.248690.level", 25, "L", "20"))
+    res = resolve("Crates", pair({248690: crate()}, {248690: crate()}), {}, hotfixes=log)
+    assert res.problems == [] and res.warnings == []
+    assert res.records[248690]["level"] == 25
+    assert res.conf == {"Crates.248690.level": "L"}
+
+
+def test_hotfix_settles_a_mismatch_on_its_path():
+    log = hotlog(("Crates.248690.favor", 30, "U", None))
+    res = resolve("Crates", favor_sources(), {}, hotfixes=log)
+    assert res.problems == []
+    assert res.records[248690]["favor"] == 30
+    assert res.conf == {"Crates.248690.favor": "U"}
+
+
+def test_hotfix_conf_label_comes_from_the_entry():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "C", "75"))
+    res = resolve("Rewards", rewards_sources(), {}, conf_for=lambda p: "U", hotfixes=log)
+    assert res.records["Journeyman"]["rep"] == 175
+    assert "Rewards.Journeyman.rep" not in res.conf
+    assert res.conf["Rewards.Journeyman.pouchCopper"] == "U"
+
+
+def test_hotfix_creates_a_new_field():
+    log = hotlog(("Rewards.Expert.minLevel", 20, "L", None), ("Crates.248690.minLevel", 3, "L", None))
+    res = resolve("Rewards", rewards_sources() + [SourceData(
+        "w2", {"Rewards": {"Expert": {"rep": 125}}}, {"Rewards": frozenset({"rep"})},
+        frozenset({"Rewards"}))], {}, hotfixes=log)
+    assert res.problems == []
+    assert res.records["Expert"] == {"rep": 125, "minLevel": 20}
+    assert res.conf == {"Rewards.Expert.minLevel": "L"}
+    res = resolve("Crates", pair({248690: crate()}, {248690: crate()}), {}, hotfixes=log)
+    assert res.records[248690]["minLevel"] == 3
+
+
+def test_hotfix_creates_a_new_rewards_record():
+    log = hotlog(("Rewards.youreHired.rep", 3000, "L", None),
+                 ("Rewards.youreHired.favor", 25, "L", None))
+    res = resolve("Rewards", rewards_sources(), {}, hotfixes=log)
+    assert res.problems == []
+    assert res.records["youreHired"] == {"rep": 3000, "favor": 25}
+    assert res.conf == {"Rewards.youreHired.rep": "L", "Rewards.youreHired.favor": "L"}
+    assert list(res.records) == ["Journeyman", "youreHired"]
+
+
+def test_hotfix_cannot_add_a_record_to_a_covered_table():
+    log = hotlog(("Crates.999.favor", 3, "L", None))
+    res = resolve("Crates", pair({1: crate()}, {1: crate()}), {}, hotfixes=log)
+    assert [(p.kind, p.text) for p in res.problems] == [(
+        "HOTFIX", "HOTFIX Crates.999.favor: hotfix hf1 sets a field of record Crates.999, "
+                  "which warlune, waylay do not have")]
+    assert 999 not in res.records
+
+
+def test_hotfix_was_guard_all_sources_show_was():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "L", "75"))
+    res = resolve("Rewards", rewards_sources(75), {}, hotfixes=log)
+    assert res.problems == [] and res.warnings == []
+    assert res.records["Journeyman"]["rep"] == 175
+
+
+def test_hotfix_was_guard_source_caught_up_warns():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "L", "75"))
+    res = resolve("Rewards", rewards_sources(175), {}, hotfixes=log)
+    assert res.problems == []
+    assert res.warnings == ["hotfix hf1 Rewards.Journeyman.rep: value now in waylay; remove the entry"]
+    assert res.records["Journeyman"]["rep"] == 175
+
+
+def test_hotfix_was_guard_other_value_is_a_problem():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "L", "75"))
+    res = resolve("Rewards", rewards_sources(80), {}, hotfixes=log)
+    assert [(p.kind, p.path, p.text) for p in res.problems] == [(
+        "HOTFIX", "Rewards.Journeyman.rep",
+        "HOTFIX Rewards.Journeyman.rep: hotfix hf1 expects was=75 or 175 but sources show waylay=80")]
+    assert res.problems[0].seen == {"waylay": "80"}
+
+
+def test_hotfix_was_guard_counts_a_missing_field_as_nil():
+    log = hotlog(("Crates.248690.favor", 30, "U", "15"))
+    res = resolve("Crates", favor_sources(), {}, hotfixes=log)
+    assert [p.text for p in res.problems] == [
+        "HOTFIX Crates.248690.favor: hotfix hf1 expects was=15 or 30 but sources show warlune=nil"]
+
+
+def test_hotfix_without_was_has_no_guard():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "L", None))
+    res = resolve("Rewards", rewards_sources(175), {}, hotfixes=log)
+    assert res.problems == [] and res.warnings == []
+
+
+def test_override_on_hotfixed_path_needs_review_until_seen_has_hotfix():
+    log = hotlog(("Crates.248690.favor", 30, "U", None))
+    res = resolve("Crates", favor_sources(), {FAVOR_OV.path: FAVOR_OV}, hotfixes=log)
+    assert [(p.kind, p.text) for p in res.problems] == [(
+        "REVIEW",
+        "REVIEW Crates.248690.favor seen warlune=nil waylay=15 now warlune=nil waylay=15 hotfix=30")]
+    assert res.problems[0].seen == {"warlune": "nil", "waylay": "15", "hotfix": "30"}
+    o = Override(FAVOR_OV.path, 25, "C", "measured",
+                 {"warlune": "nil", "waylay": "15", "hotfix": "30"})
+    res = resolve("Crates", favor_sources(), {o.path: o}, hotfixes=log)
+    assert res.problems == []
+    assert res.records[248690]["favor"] == 25
+    assert res.conf == {}
+    assert res.used == {o.path}
+
+
+def test_override_on_a_hotfix_created_field_needs_review_then_applies():
+    log = hotlog(("Rewards.youreHired.rep", 3000, "L", None))
+    o = Override("Rewards.youreHired.rep", 3100, "C", "measured", {"hotfix": "3000"})
+    res = resolve("Rewards", rewards_sources(), {o.path: o}, hotfixes=log)
+    assert res.problems == []
+    assert res.records["youreHired"]["rep"] == 3100
+
+
+def test_hotfix_for_another_table_is_ignored():
+    log = hotlog(("Rewards.Journeyman.rep", 175, "L", "75"))
+    res = resolve("Crates", pair({1: crate()}, {1: crate()}), {}, hotfixes=log)
+    assert res.problems == [] and res.records == {1: crate()}

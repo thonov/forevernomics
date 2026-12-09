@@ -36,12 +36,13 @@ class IngestPaths:
     checklist_md: Path
     checklist_lua: Path
     verify_hashes: bool = True
+    hotfixes: Path | None = None   # tools/hotfixes.json; None or a missing file = empty log
 
     @classmethod
     def defaults(cls, wtf: Path, milestone: str) -> "IngestPaths":
         d = default_paths()
         return cls(wtf=Path(wtf), sources=d["sources"], cache=d["cache"], data=d["data"], hand=d["hand"],
-                   state=REPO / "tools" / ".cache" / "devwatch",
+                   hotfixes=d["hotfixes"], state=REPO / "tools" / ".cache" / "devwatch",
                    checklist_md=REPO / "docs" / "checklists" / f"{milestone}.md",
                    checklist_lua=REPO / "dev" / "!ForevernomicsDev" / "Checklist.lua")
 
@@ -56,7 +57,7 @@ def _dedup(xs: list[str]) -> list[str]:
 
 def _verify(paths: IngestPaths) -> list[str]:
     try:
-        return build_mod.verify(paths.data, paths.sources, paths.hand)
+        return build_mod.verify(paths.data, paths.sources, paths.hand, paths.hotfixes)
     except GenError as e:
         return [str(e)]
 
@@ -254,7 +255,8 @@ def run_ingest(paths: IngestPaths, milestone: str) -> tuple[int, str]:
         if changed or any(line.startswith(REBUILD_PREFIXES) for line in pre):
             try:
                 res = build_mod.build(sources_file=paths.sources, cache=paths.cache, data_dir=paths.data,
-                                      hand_file=paths.hand, verify_hashes=paths.verify_hashes)
+                                      hand_file=paths.hand, verify_hashes=paths.verify_hashes,
+                                      hotfix_file=paths.hotfixes)
             except GenError as e:
                 build_failed, build_line = True, f"BUILD failed: {e}"
             else:

@@ -196,8 +196,27 @@ def test_cli_ingest(ingest_env, capsys):
     args = ["ingest", "--wtf", str(ingest_env.wtf), "--sources", str(ingest_env.sources), "--cache",
             str(ingest_env.cache), "--data", str(ingest_env.data), "--hand", str(ingest_env.hand),
             "--state", str(ingest_env.state), "--checklist-md", str(ingest_env.checklist_md),
-            "--checklist-lua", str(ingest_env.checklist_lua), "--no-verify-hashes"]
-    assert cli.main(args) == 0 and "ingest m1:" in capsys.readouterr().out
+            "--checklist-lua", str(ingest_env.checklist_lua), "--hotfixes", str(ingest_env.hotfixes),
+            "--no-verify-hashes"]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "ingest m1:" in out and "BUILD not needed" in out
+
+
+def test_ingest_paths_default_hotfixes(tmp_path):
+    assert run_mod.IngestPaths.defaults(tmp_path, "m1").hotfixes == REPO / "tools" / "hotfixes.json"
+
+
+def test_ingest_rebuilds_with_the_hotfix_log(ingest_env):
+    ingest_env.hotfixes.write_text(json.dumps({"hotfixes": [{
+        "id": "hf1", "at": "2026-12-09T01:09:00Z", "source": "notes",
+        "set": [{"path": "Rewards.Journeyman.rep", "value": 175, "confidence": "L", "was": "75"}]}]}),
+        encoding="utf-8")
+    make_wtf(ingest_env.wtf.parent, VIAL)
+    code, report = run_ingest(ingest_env, "m1")
+    assert code == 0 and "BUILD ok" in report and "VERIFY ok" in report
+    assert "rep = 175" in (ingest_env.data / "Rewards.lua").read_text(encoding="utf-8")
+    assert '"Vendor.3372.price"' in (ingest_env.data / "Overrides.lua").read_text(encoding="utf-8")
 
 
 VIAL = [record("merchant", {"items": [{"item": 3372, "price": 250, "stack": 5}]})]

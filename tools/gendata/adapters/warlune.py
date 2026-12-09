@@ -3,7 +3,8 @@
 Raw schema (pinned ref 92c6316f): `metadata.clientBuild`; `crates[]` with
 `id, name, tier, level, favor (int or null), options[] {itemId, name, qty}`;
 `writs[]` with `id, name, questId, targetId, targetName, qty, rep, level`.
-The writ tier is not stored; it follows from `rep`.
+The writ tier is not stored; it follows from `rep` (before or after the 2026-12-08 hotfix). `rep` itself is
+not provided: the build takes it from `Rewards[tier].rep`.
 
 `data/recipes.json` (the cross-check for the wago recipes; fields relied on, from the real file):
 `metadata.leaves{<id>: {itemId, vendorCopper?}}` and `recipes{<itemId>: <variant> or [<variant>, ...]}`
@@ -22,11 +23,12 @@ from .common import Where
 NAME = "warlune"
 CATALOG = "data/catalog.json"
 RECIPES = "data/recipes.json"
-TIER_BY_REP = {75: "Journeyman", 125: "Expert", 200: "Artisan"}
+TIER_BY_REP = {75: "Journeyman", 125: "Expert", 200: "Artisan",
+               175: "Journeyman", 225: "Expert", 300: "Artisan"}
 
 PROVIDES = {
     "Crates": frozenset({"name", "tier", "level", "favor", "options"}),
-    "Writs": frozenset({"name", "quest", "tier", "rep", "item", "qty"}),
+    "Writs": frozenset({"name", "quest", "tier", "item", "qty"}),
 }
 
 

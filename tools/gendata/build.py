@@ -12,6 +12,7 @@ from . import sources
 from .adapters import hand, warlune, wago, waylay
 from .cli import needed_sources
 from .compare import Problem, Resolved, resolve
+from .hotfixes import HotfixLog, load_hotfixes
 from .luaemit import emit_file
 from .luaread import read_data_file
 from .model import GenError, Recipe, SourceData, make_path
@@ -42,7 +43,9 @@ def _short(text: str) -> str:
     return sha256_text(text)[:12]
 
 
-def compute_stamp(pins_doc: dict, hand_text: str, overrides_text: str, recipe_source: str) -> str:
+def compute_stamp(pins_doc: dict, hand_text: str, overrides_text: str, recipe_source: str,
+                  hotfix_text: str = "") -> str:
+    """The hotfix log joins the stamp only when it has text, so a missing file keeps older stamps valid."""
     used = {}
     for name in needed_sources(recipe_source):
         s = pins_doc["sources"][name]
@@ -54,6 +57,8 @@ def compute_stamp(pins_doc: dict, hand_text: str, overrides_text: str, recipe_so
         "hand": sha256_text(hand_text),
         "overrides": sha256_text(overrides_text),
     }
+    if hotfix_text:
+        canon["hotfixes"] = sha256_text(hotfix_text)
     blob = json.dumps(canon, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
@@ -128,6 +133,19 @@ def emit_recipes(res: Resolved, tracked: dict[int, dict]) -> dict[int, list[dict
     return out
 
 
+def _derive_writ_rep(writs: Resolved, rewards: Resolved) -> None:
+    """`Writs[*].rep = Rewards[tier].rep`, with the tier value's label (sources no longer provide it)."""
+    for key, rec in writs.records.items():
+        tier = rec.get("tier")
+        reward = rewards.records.get(tier) if isinstance(tier, str) else None
+        if reward is None or "rep" not in reward:
+            raise GenError(f"{make_path('Writs', key)}: no Rewards.{tier}.rep to take the writ rep from")
+        rec["rep"] = reward["rep"]
+        label = rewards.conf.get(make_path("Rewards", tier, "rep"))
+        if label is not None:
+            writs.conf[make_path("Writs", key, "rep")] = label
+
+
 def _only(src: SourceData, table: str, items: set[int]) -> SourceData:
     kept = {k: v for k, v in src.tables.get(table, {}).items() if k in items}
     return SourceData(src.name, {table: kept}, src.provides, src.partial, src.meta)
@@ -135,9 +153,10 @@ def _only(src: SourceData, table: str, items: set[int]) -> SourceData:
 
 def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
           recipe_source: str | None = None, verify_hashes: bool = True,
-          overrides_text: str | None = None) -> BuildResult:
+          overrides_text: str | None = None, hotfix_file: Path | None = None) -> BuildResult:
     """Run the build. `overrides_text`, when given, is used instead of reading `Data/Overrides.lua`
-    (ingest's candidate builds); the stamp is computed from it."""
+    (ingest's candidate builds); the stamp is computed from it. `hotfix_file` (absent or None = empty
+    log) is applied on top of the sources, below the overrides."""
     doc, pins = sources.load_pins(sources_file)
     mode = recipe_source if recipe_source is not None else doc.get("recipeSource", "none")
     if mode not in ("none", "wago"):
@@ -158,6 +177,7 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     wl = warlune.load_catalog(root("warlune"))
     wy = waylay.load(root("waylay"))
     hd = hand.load(hand_file)
+    hf: HotfixLog = load_hotfixes(hotfix_file)
 
     if overrides_text is not None:
         ov_text = overrides_text
@@ -173,9 +193,9 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
         return hand.confidence_for(p, hd.confidence)
 
     resolved = {
-        "Crates": resolve("Crates", [wl, wy], overrides, conf_for),
-        "Writs": resolve("Writs", [wl, wy, hd.source], overrides, conf_for),
-        "Rewards": resolve("Rewards", [wy, hd.source], overrides, conf_for),
+        "Crates": resolve("Crates", [wl, wy], overrides, conf_for, hf),
+        "Writs": resolve("Writs", [wl, wy, hd.source], overrides, conf_for, hf),
+        "Rewards": resolve("Rewards", [wy, hd.source], overrides, conf_for, hf),
     }
 
     problems: list[Problem] = []
@@ -186,10 +206,15 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     resolved_tables = RESOLVED_TABLES + (RECIPE_TABLES if mode == "wago" else ())
     unused = sorted(p for p in overrides if p.split(".", 1)[0] not in resolved_tables)
     unused_warnings = [f"override not used in recipe source {mode}: {p}" for p in unused]
+    for h in hf.entries:
+        unused_warnings.extend(f"hotfix {h.id} not used in recipe source {mode}: {s.path}"
+                               for s in h.set if s.path.split(".", 1)[0] not in resolved_tables)
 
-    stamp = compute_stamp(doc, hand.load(hand_file).text, ov_text, mode)
+    stamp = compute_stamp(doc, hand.load(hand_file).text, ov_text, mode, hf.text)
     if problems:
         return BuildResult({}, problems, warnings + unused_warnings, stamp, {}, mode)
+
+    _derive_writ_rep(resolved["Writs"], resolved["Rewards"])
 
     crates = {k: dict(v) for k, v in resolved["Crates"].records.items()}
     writs = {k: dict(v) for k, v in resolved["Writs"].records.items()}
@@ -209,7 +234,7 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
         for name, recipes in (("wago", wago_recipes), ("warlune", warlune_recipes)):
             spells = closure(roots, recipes_by_item(recipes))
             recipe_sources.append(wago.recipes_source(name, recipes, spells))
-        recipes_res = resolve("Recipes", recipe_sources, overrides, conf_for)
+        recipes_res = resolve("Recipes", recipe_sources, overrides, conf_for, hf)
         problems.extend(recipes_res.problems)
         warnings.extend(recipes_res.warnings)
         if not problems:
@@ -225,7 +250,7 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
         itemsparse = wago.read_csv(root("wago") / "ItemSparse.csv", ["ID", "BuyPrice", "VendorStackCount"])
         wago_vendor = wago.vendor_source(itemsparse, hd.vendor_items)
         vendor_sources = [_only(src, "Vendor", set(tracked)) for src in (wago_vendor, warlune_vendor)]
-        vendor_res = resolve("Vendor", vendor_sources, overrides, conf_for)
+        vendor_res = resolve("Vendor", vendor_sources, overrides, conf_for, hf)
         problems.extend(vendor_res.problems)
         warnings.extend(vendor_res.warnings)
         if problems:
@@ -244,6 +269,8 @@ def build(*, sources_file: Path, cache: Path, data_dir: Path, hand_file: Path,
     }
     counts = {t.lower(): len(tables[t]) for t in ("Crates", "Recipes", "Tracked", "Vendor", "Writs")}
     meta_sources = {"hand": _short(hd.text), "overrides": _short(ov_text)}
+    if hf.text:
+        meta_sources["hotfixes"] = _short(hf.text)
     for name in names:
         meta_sources[name] = pins[name].ref
     files = {name: emit_file(name, tables[name], stamp) for name in GENERATED if name != "Meta"}
@@ -278,12 +305,12 @@ def write_files(result: BuildResult, data_dir: Path) -> None:
                 part.unlink()
 
 
-def verify(data_dir: Path, sources_file: Path, hand_file: Path) -> list[str]:
+def verify(data_dir: Path, sources_file: Path, hand_file: Path, hotfix_file: Path | None = None) -> list[str]:
     """Check the generated Data/*.lua against Meta.lua and the current inputs.
 
     Every generated file must exist, carry Meta's stamp and match the content digest Meta records for it
     (so a hand edit is caught), and Meta's stamp must equal the stamp of the current sources.json pins,
-    hand data and Overrides.lua. A data dir with no generated file at all passes (nothing built yet).
+    hand data, Overrides.lua and hotfix log. A data dir with no generated file at all passes (nothing built yet).
     """
     data_dir = Path(data_dir)
     ov_path = data_dir / "Overrides.lua"
@@ -324,8 +351,9 @@ def verify(data_dir: Path, sources_file: Path, hand_file: Path) -> list[str]:
             errors.append(f"edited generated file: Data/{name}.lua; put the change in Data/Overrides.lua "
                           "or tools/hand_data.json and rerun gen_data.py build")
     doc, _pins = sources.load_pins(sources_file)
-    now = compute_stamp(doc, hand.load(hand_file).text, ov_text, meta.get("recipeSource", "none"))
+    now = compute_stamp(doc, hand.load(hand_file).text, ov_text, meta.get("recipeSource", "none"),
+                        load_hotfixes(hotfix_file).text)
     if now != want:
-        errors.append(f"stale data: Data/Meta.lua stamp {want} but sources, hand data and overrides "
-                      f"give {now}; rerun gen_data.py build")
+        errors.append(f"stale data: Data/Meta.lua stamp {want} but sources, hand data, overrides and "
+                      f"hotfixes give {now}; rerun gen_data.py build")
     return errors
